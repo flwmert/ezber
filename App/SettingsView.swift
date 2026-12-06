@@ -44,13 +44,14 @@ struct SettingsView: View {
             }
             .listRowBackground(theme.surface)
 
-            Section("Dersler") {
+            Section {
                 Toggle("Konuşma soruları", isOn: model.binding(\.speakExercises))
                 if let until = model.data.speakPausedUntil, until > Date() {
                     Button("Konuşma sorularını şimdi aç") { model.update { $0.speakPausedUntil = nil } }
                 }
                 Toggle("Dinleme soruları", isOn: model.binding(\.listenExercises))
                 Toggle("Kelimeleri otomatik seslendir", isOn: model.binding(\.autoSpeak))
+                Toggle("Doğal insan sesi", isOn: model.binding(\.naturalVoice))
                 Toggle("Daha yavaş konuşma", isOn: model.binding(\.slowSpeech))
                 Picker("Aksan", selection: model.binding(\.accent)) {
                     ForEach(Self.accents, id: \.code) { a in Text(a.title).tag(a.code) }
@@ -60,6 +61,10 @@ struct SettingsView: View {
                 } label: {
                     Label("Sesi dene", systemImage: "speaker.wave.2.fill")
                 }
+            } header: {
+                Text("Dersler")
+            } footer: {
+                Text(voiceFooter)
             }
             .listRowBackground(theme.surface)
 
@@ -146,6 +151,8 @@ struct SettingsView: View {
                             }
                         }
                     if showDiagnostics {
+                        Text("Doğal ses kaydı: \(VoiceBank.fileCount)")
+                            .font(.system(.caption2, design: .monospaced))
                         Text(Store.diagnosticsText)
                             .font(.system(.caption2, design: .monospaced))
                             .textSelection(.enabled)
@@ -195,6 +202,18 @@ struct SettingsView: View {
         } message: {
             Text("Hatırlatma için iPhone Ayarlar → Ezber → Bildirimler'den izin vermelisin.")
         }
+    }
+
+    private var voiceFooter: String {
+        guard model.data.naturalVoice else {
+            return "Doğal ses kapalı: kelimeleri iPhone'un sesi okur."
+        }
+        guard VoiceBank.available(for: model.data.accent) else {
+            return "Doğal insan sesi şimdilik Amerikan aksanında var; bu aksanda iPhone'un sesi kullanılır."
+        }
+        return "Kurstaki kelime ve cümleleri gerçek insan sesi okur; yavaş düğmesi gerçekten yavaş okutur. "
+            + "Kendi eklediğin kartları iPhone'un sesi okur. Daha doğal olması için iPhone Ayarlar → "
+            + "Erişilebilirlik → Okunan İçerik → Sesler → İngilizce'den “Gelişmiş” bir ses indirebilirsin."
     }
 
     private var backupFooter: String {

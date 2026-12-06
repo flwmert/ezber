@@ -4,14 +4,25 @@ import UserNotifications
 
 // MARK: - Seslendirme
 
-/// Kelimeleri iPhone'daki en kaliteli sesle okur (internetsiz)
+/// Kelime ve cümleleri okur: önce gömülü doğal insan sesi, yoksa iPhone'un en iyi sesi.
 @MainActor
 final class Speaker {
     static let shared = Speaker()
     /// Ayarlardaki "Daha yavaş konuşma" seçeneği
     static var relaxed = false
+    /// Ayarlardaki "Doğal insan sesi" seçeneği
+    static var natural = true
+
     private let synth = AVSpeechSynthesizer()
+    private var player: AVAudioPlayer?
+    private var renderer: AVSpeechSynthesizer?
+    private var renderID = 0
+    private var request = 0
+    /// Bu cihazda dosyaya yazma bir kez takıldıysa yavaş okumayı doğrudan yap
+    private var renderUnreliable = false
     private var voices: [String: AVSpeechSynthesisVoice] = [:]
+
+    private init() {}
 
     private func voice(for language: String) -> AVSpeechSynthesisVoice? {
         if let cached = voices[language] { return cached }
@@ -22,17 +33,180 @@ final class Speaker {
     }
 
     func speak(_ text: String, language: String, slow: Bool = false) {
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-        try? session.setActive(true)
+        stop()
+        prepareSession()
+        if Self.natural, playRecording(text, language: language, slow: slow) { return }
+        if (slow || Self.relaxed) && !renderUnreliable {
+            renderThenPlay(text, language: language, rate: slow ? 0.62 : 0.85)
+        } else {
+            let liveRate: Float? = slow ? 0.3 : (Self.relaxed ? 0.4 : nil)
+            speakLive(text, language: language, rate: liveRate)
+        }
+    }
+
+    func stop() {
+        request += 1
+        player?.stop()
+        player = nil
         synth.stopSpeaking(at: .immediate)
+        renderer?.stopSpeaking(at: .immediate)
+        renderer = nil
+    }
+
+    private func prepareSession() {
+        let session = AVAudioSession.sharedInstance()
+        // Telaffuz alıştırmasında mikrofon açıkken oturuma dokunma, kayıt kesilmesin
+        if session.category != .playAndRecord {
+            try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+        }
+        try? session.setActive(true)
+    }
+
+    // MARK: Gömülü kayıtlar
+
+    /// Yavaş kayıt yoksa normal kaydı perdesini koruyarak yavaşlatır
+    private func playRecording(_ text: String, language: String, slow: Bool) -> Bool {
+        if slow, let url = VoiceBank.url(for: text, language: language, slow: true) {
+            return play(url, rate: 1)
+        }
+        guard let url = VoiceBank.url(for: text, language: language, slow: false) else { return false }
+        return play(url, rate: slow ? 0.7 : (Self.relaxed ? 0.85 : 1))
+    }
+
+    private func play(_ url: URL, rate: Float) -> Bool {
+        guard let player = try? AVAudioPlayer(contentsOf: url) else { return false }
+        player.enableRate = rate != 1
+        player.rate = rate
+        player.prepareToPlay()
+        guard player.play() else { return false }
+        self.player = player
+        return true
+    }
+
+    // MARK: iPhone sesi
+
+    private func speakLive(_ text: String, language: String, rate: Float? = nil) {
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voice(for: language)
-        utterance.rate = slow ? 0.3 : (Self.relaxed ? 0.4 : 0.47)
+        utterance.rate = rate ?? AVSpeechUtteranceDefaultSpeechRate * 0.94
         synth.speak(utterance)
     }
 
-    func stop() { synth.stopSpeaking(at: .immediate) }
+    /// iOS bazı seslerde hız ayarını yok sayıyor. Bu yüzden yavaş okuma için ses önce dosyaya
+    /// yazılır, sonra perdesi korunarak yavaşlatılıp çalınır; dosya önbellekte kalır.
+    private func renderThenPlay(_ text: String, language: String, rate: Float) {
+        let systemVoice = voice(for: language)
+        let target = Self.cacheURL(text: text, language: language, voice: systemVoice?.identifier ?? "")
+        if FileManager.default.fileExists(atPath: target.path) {
+            if play(target, rate: rate) { return }
+            try? FileManager.default.removeItem(at: target)
+        }
+        renderID += 1
+        let id = renderID
+        let ticket = request
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = systemVoice
+        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+        let part = target.deletingPathExtension().appendingPathExtension("part.caf")
+        try? FileManager.default.removeItem(at: part)
+        let renderer = AVSpeechSynthesizer()
+        self.renderer = renderer
+        Self.render(utterance, with: renderer, to: part) { ok in
+            Task { @MainActor in
+                Speaker.shared.finishRender(id: id, ticket: ticket, ok: ok, part: part, target: target,
+                                            text: text, language: language, rate: rate)
+            }
+        }
+        // Güvenlik ağı: 3 sn'de bitmezse doğrudan oku
+        Task {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard self.renderID == id, self.request == ticket, self.renderer != nil else { return }
+            self.renderer?.stopSpeaking(at: .immediate)
+            self.renderer = nil
+            self.renderID += 1
+            self.renderUnreliable = true
+            self.speakLive(text, language: language, rate: rate < 0.8 ? 0.3 : 0.4)
+        }
+    }
+
+    private func finishRender(id: Int, ticket: Int, ok: Bool, part: URL, target: URL,
+                              text: String, language: String, rate: Float) {
+        // Bu arada başka bir şey çalındıysa ya da süre dolduysa yarım dosyayı saklama
+        guard id == renderID, ticket == request else {
+            try? FileManager.default.removeItem(at: part)
+            return
+        }
+        renderer = nil
+        guard ok else {
+            try? FileManager.default.removeItem(at: part)
+            speakLive(text, language: language)
+            return
+        }
+        try? FileManager.default.removeItem(at: target)
+        try? FileManager.default.moveItem(at: part, to: target)
+        if !play(target, rate: rate) { speakLive(text, language: language) }
+    }
+
+    /// Sesi dosyaya yazar. Geri çağrılar arka planda gelir; boş parça bitişi bildirir.
+    private nonisolated static func render(_ utterance: AVSpeechUtterance, with synthesizer: AVSpeechSynthesizer,
+                                           to url: URL, done: @escaping @Sendable (Bool) -> Void) {
+        let writer = SpeechFileWriter(url: url)
+        synthesizer.write(utterance, toBufferCallback: { buffer in
+            guard let pcm = buffer as? AVAudioPCMBuffer else { return }
+            if pcm.frameLength > 0 {
+                writer.append(pcm)
+            } else if let ok = writer.finish() {
+                done(ok)
+            }
+        })
+    }
+
+    private static func cacheURL(text: String, language: String, voice: String) -> URL {
+        let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Speech", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent(VoiceBank.key(language + "|" + voice + "|" + text) + ".caf")
+    }
+}
+
+/// AVSpeechSynthesizer.write'tan gelen parçaları sırayla bir CAF dosyasına yazar.
+final class SpeechFileWriter: @unchecked Sendable {
+    private let url: URL
+    private let lock = NSLock()
+    private var file: AVAudioFile?
+    private var frames: AVAudioFramePosition = 0
+    private var failed = false
+    private var finished = false
+
+    init(url: URL) { self.url = url }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !failed, !finished else { return }
+        do {
+            if file == nil {
+                file = try AVAudioFile(forWriting: url,
+                                       settings: buffer.format.settings,
+                                       commonFormat: buffer.format.commonFormat,
+                                       interleaved: buffer.format.isInterleaved)
+            }
+            try file?.write(from: buffer)
+            frames += AVAudioFramePosition(buffer.frameLength)
+        } catch {
+            failed = true
+        }
+    }
+
+    /// Dosyayı kapatır: ses yazıldıysa true. Yalnızca ilk çağrıda değer döner.
+    func finish() -> Bool? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !finished else { return nil }
+        finished = true
+        file = nil
+        return !failed && frames > 0
+    }
 }
 
 // MARK: - Ses efektleri (kodla üretilen tonlar, dosya gerekmez)

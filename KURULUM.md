@@ -58,6 +58,14 @@ Ana ekranda boş yere uzun bas → sol üstte **Düzenle → Widget ekle** → *
 - **Kendi destelerin:** 9 dil, otomatik çeviri, toplu ekleme, arama, durdurma ve baştan öğrenme.
 - **Diğer:** Akıllı hatırlatma, yedekleme ve geri yükleme, aksan seçimi (ABD / İngiltere / Avustralya), ses ve titreşim ayarları.
 
+## Doğal insan sesi
+
+- Kurstaki 718 kelime ve 718 örnek cümle, açık kaynak **Kokoro** modeliyle gerçek insan sesine yakın şekilde seslendirilip uygulamanın içine konur. İnternet gerekmez, hesap ya da ücret yoktur.
+- **🐢 Yavaş düğmesi** her kelime ve cümlenin ayrı kaydedilmiş yavaş hâlini çalar. Ses robotik şekilde uzatılmaz.
+- Sesler GitHub Actions'ta otomatik üretilir (`tools/voices/make_voices.py`). Kursa kelime eklenince yalnızca yeni kelimeler seslendirilir.
+- Kendi eklediğin kartları iPhone'un sesi okur. Daha doğal olması için **iPhone Ayarlar → Erişilebilirlik → Okunan İçerik → Sesler → İngilizce**'den "Gelişmiş" bir ses indirebilirsin.
+- Doğal ses şimdilik Amerikan aksanında var. **Ayarlar → Dersler → Doğal insan sesi** ile açıp kapatabilirsin.
+
 ---
 
 ## Gizli geliştirici menüsü

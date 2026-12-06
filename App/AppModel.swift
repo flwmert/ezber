@@ -58,6 +58,7 @@ final class AppModel: ObservableObject {
         SoundFX.enabled = data.soundEffects
         Haptics.enabled = data.haptics
         Speaker.relaxed = data.slowSpeech
+        Speaker.natural = data.naturalVoice
     }
 
     func update(_ change: (inout AppData) -> Void) {
