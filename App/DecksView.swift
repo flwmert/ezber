@@ -7,7 +7,11 @@ struct DecksView: View {
     @EnvironmentObject var model: AppModel
     @State private var showNewDeck = false
     @State private var deckToDelete: Deck? = nil
-    @State private var addedInfo: (CEFR, Int)? = nil
+    @State private var addedInfo: (String, Int)? = nil
+
+    private var availableTopics: [Topic] {
+        Topic.allCases.filter { topic in !model.data.decks.contains { $0.topic == topic.rawValue } }
+    }
 
     private var availableLevels: [CEFR] {
         CEFR.allCases.filter { level in !model.data.decks.contains { $0.level == level.rawValue } }
@@ -49,13 +53,23 @@ struct DecksView: View {
                         Menu {
                             ForEach(availableLevels) { level in
                                 Button("\(level.emoji) \(level.deckName)") {
-                                    addedInfo = (level, model.addLevelDeck(level))
+                                    addedInfo = (level.deckName, model.addLevelDeck(level))
                                 }
                             }
                         } label: {
                             Label("Seviye destesi ekle", systemImage: "graduationcap")
                         }
                         .disabled(availableLevels.isEmpty)
+                        Menu {
+                            ForEach(availableTopics) { topic in
+                                Button(topic.deckName) {
+                                    addedInfo = (topic.deckName, model.addTopicDeck(topic))
+                                }
+                            }
+                        } label: {
+                            Label("Konu destesi ekle", systemImage: "tag")
+                        }
+                        .disabled(availableTopics.isEmpty)
                     } label: {
                         Image(systemName: "plus.circle.fill")
                     }
@@ -75,7 +89,7 @@ struct DecksView: View {
             } message: { _ in
                 Text("Bu işlem geri alınamaz.")
             }
-            .alert(addedInfo.map { "\($0.0.deckName) eklendi" } ?? "",
+            .alert(addedInfo.map { "\($0.0) eklendi" } ?? "",
                    isPresented: Binding(get: { addedInfo != nil }, set: { if !$0 { addedInfo = nil } })) {
                 Button("Tamam") {}
             } message: {
