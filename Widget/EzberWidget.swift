@@ -12,6 +12,9 @@ struct CardEntry: TimelineEntry {
     let todayCount: Int
     let goal: Int
     let shared: Bool
+    var streak: Int = 0
+    var todayMet: Bool = false
+    var hasCards: Bool = true
 }
 
 struct Provider: TimelineProvider {
@@ -19,7 +22,8 @@ struct Provider: TimelineProvider {
         CardEntry(date: Date(),
                   card: Card(front: "abandon", back: "terk etmek",
                              example: "They had to abandon the car.", deckID: UUID()),
-                  revealed: false, dueCount: 12, todayCount: 8, goal: 20, shared: true)
+                  revealed: false, dueCount: 12, todayCount: 8, goal: 20, shared: true,
+                  streak: 7, todayMet: false, hasCards: true)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (CardEntry) -> Void) {
@@ -46,7 +50,10 @@ struct Provider: TimelineProvider {
                          dueCount: queue.count,
                          todayCount: data.todayCount,
                          goal: data.dailyGoal,
-                         shared: Store.isShared)
+                         shared: Store.isShared,
+                         streak: data.streak,
+                         todayMet: data.todayMet,
+                         hasCards: !data.cards.isEmpty)
     }
 }
 
@@ -90,12 +97,12 @@ struct EzberWidgetView: View {
 
     @ViewBuilder
     private var content: some View {
-        if !entry.shared {
+        if !entry.shared || !entry.hasCards {
             notShared
         } else if let card = entry.card {
             switch family {
             case .accessoryInline:
-                Text("\(card.front) · \(entry.dueCount) kart")
+                Text("🔥\(entry.streak) · \(card.front)")
             case .accessoryRectangular:
                 rectangular(card)
             case .systemMedium:
@@ -209,7 +216,7 @@ struct EzberWidgetView: View {
                 Text(entry.revealed ? card.back : "Anlamı için dokun")
                     .font(.caption)
                     .lineLimit(1)
-                Text("\(entry.dueCount) kart sırada")
+                Text("🔥\(entry.streak) · \(entry.dueCount) kart sırada")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -219,26 +226,28 @@ struct EzberWidgetView: View {
     }
 
     private var header: some View {
-        HStack {
-            Text("EZBER")
-                .font(.caption2.weight(.heavy))
-                .tracking(1.2)
-                .foregroundStyle(.white.opacity(0.5))
+        HStack(spacing: 4) {
+            Text("🔥")
+                .font(.caption)
+                .grayscale(entry.todayMet ? 0 : 1)
+            Text("\(entry.streak)")
+                .font(.caption.bold())
+                .foregroundStyle(entry.todayMet ? Color.orange : Color.white.opacity(0.6))
             Spacer()
-            Text("\(entry.todayCount)/\(entry.goal)")
+            Text("\(min(entry.todayCount, entry.goal))/\(entry.goal)")
                 .font(.caption2.bold())
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(entry.todayMet ? Color.green : Theme.accent)
         }
     }
 
     private var done: some View {
         VStack(spacing: 4) {
             if isAccessory {
-                Text("Ezber ✓ Bugünlük bitti")
+                Text("🔥\(entry.streak) · Bugünlük bitti")
                     .font(.caption)
             } else {
-                Text("🎉").font(.title)
-                Text("Bugünlük bitti")
+                Text(entry.todayMet ? "🔥" : "🎉").font(.title)
+                Text(entry.todayMet ? "\(entry.streak) günlük seri!" : "Bugünlük bitti")
                     .font(.headline)
                     .foregroundStyle(.white)
                 Text("\(entry.todayCount) kart çalıştın")

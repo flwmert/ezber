@@ -5,13 +5,14 @@ struct StudyView: View {
     @EnvironmentObject var model: AppModel
     @State private var revealed = false
     @State private var deckFilter: UUID? = nil
+    @State private var celebration: ReviewOutcome? = nil
 
     private var queue: [Card] { model.data.studyQueue(deckID: deckFilter) }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 18) {
-                progressHeader
+                StreakHeader(data: model.data)
                 if let card = queue.first {
                     FlashCardView(card: card,
                                   revealed: revealed,
@@ -32,6 +33,7 @@ struct StudyView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Theme.background.ignoresSafeArea())
             .navigationTitle("Çalış")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -47,26 +49,18 @@ struct StudyView: View {
                 }
             }
             .onChange(of: deckFilter) { _, _ in revealed = false }
+            .overlay {
+                if let c = celebration {
+                    CelebrationView(streak: c.streak, freezeEarned: c.freezeEarned) {
+                        withAnimation { celebration = nil }
+                    }
+                    .transition(.opacity)
+                }
+            }
         }
     }
 
     // MARK: Parçalar
-
-    private var progressHeader: some View {
-        let done = model.data.todayCount
-        let goal = max(model.data.dailyGoal, 1)
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Label("\(done)/\(goal) bugün", systemImage: "target")
-                Spacer()
-                Label("\(queue.count) sırada", systemImage: "rectangle.stack")
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.white.opacity(0.85))
-            ProgressView(value: Double(min(done, goal)), total: Double(goal))
-                .tint(Theme.accent)
-        }
-    }
 
     private func speakButtons(_ card: Card) -> some View {
         let voice = Languages.find(model.data.deck(id: card.deckID)?.language ?? "en").voice
@@ -132,13 +126,18 @@ struct StudyView: View {
     private var doneView: some View {
         VStack(spacing: 14) {
             Spacer()
-            Text("🎉").font(.system(size: 64))
+            Text(model.data.todayMet ? "🔥" : "🎉").font(.system(size: 64))
             Text("Bugünlük bu kadar!")
                 .font(.title2.bold())
                 .foregroundStyle(.white)
             if let next = model.data.nextReviewDate {
                 Text("Sıradaki tekrar \(next.formatted(.relative(presentation: .named)))")
                     .foregroundStyle(.white.opacity(0.7))
+            }
+            if !model.data.todayMet {
+                Text("Hedefini tamamlamak için Desteler'den yeni seviye destesi ekleyebilir ya da günlük yeni kelime sayısını artırabilirsin.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.accent)
             }
             Text("Yeni kelime eklemek için Desteler sekmesine geç.")
                 .font(.footnote)
@@ -160,8 +159,15 @@ struct StudyView: View {
     private func answer(_ card: Card, _ grade: Grade) {
         UIImpactFeedbackGenerator(style: grade == .again ? .heavy : .light).impactOccurred()
         revealed = false
+        var outcome = ReviewOutcome()
         withAnimation(.easeInOut(duration: 0.3)) {
-            model.review(cardID: card.id, grade: grade)
+            outcome = model.review(cardID: card.id, grade: grade)
+        }
+        let result = outcome
+        if result.goalJustMet {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                withAnimation(.easeOut) { celebration = result }
+            }
         }
     }
 }
@@ -182,7 +188,7 @@ struct FlashCardView: View {
                 .rotation3DEffect(.degrees(180), axis: (x: 0, y: 1, z: 0))
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 340)
+        .frame(height: 300)
         .rotation3DEffect(.degrees(revealed ? 180 : 0), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
     }
 

@@ -31,7 +31,7 @@ enum Reminder {
 
         let content = UNMutableNotificationContent()
         content.title = "Ezber vakti 📚"
-        content.body = "Bugünkü kartların seni bekliyor. 5 dakikanı ayır!"
+        content.body = "🔥 Serini kaybetme! Bugünkü hedefin seni bekliyor."
         content.sound = .default
 
         var comps = DateComponents()

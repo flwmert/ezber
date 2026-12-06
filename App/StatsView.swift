@@ -1,9 +1,16 @@
 import SwiftUI
 import Charts
+import UIKit
 
 struct StatsView: View {
     @EnvironmentObject var model: AppModel
     @State private var reminderDenied = false
+    @State private var versionTaps = 0
+    @State private var showDiagnostics = false
+
+    private var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+    }
 
     private struct DayCount: Identifiable {
         let id: String
@@ -33,6 +40,12 @@ struct StatsView: View {
                         HStack(spacing: 12) {
                             StatTile(title: "Seri", value: "\(model.data.streak) gün",
                                      icon: "flame.fill", color: .orange)
+                            StatTile(title: "En uzun seri", value: "\(max(model.data.bestStreak, model.data.streak)) gün",
+                                     icon: "trophy.fill", color: .yellow)
+                        }
+                        HStack(spacing: 12) {
+                            StatTile(title: "Seri dondurucu", value: "\(model.data.streakFreezes)/2",
+                                     icon: "snowflake", color: .cyan)
                             StatTile(title: "Bugün", value: "\(model.data.todayCount)/\(model.data.dailyGoal)",
                                      icon: "checkmark.circle.fill", color: .green)
                         }
@@ -55,6 +68,22 @@ struct StatsView: View {
                     }
                     .frame(height: 160)
                     .padding(.vertical, 8)
+                }
+
+                Section {
+                    HStack {
+                        Text("İngilizce seviyem")
+                        Spacer()
+                        Text(model.data.currentLevel.map { "\($0.emoji) \($0.deckName)" } ?? "Seçilmedi")
+                            .foregroundStyle(.secondary)
+                    }
+                    Button("Seviye testini tekrar yap") {
+                        model.restartOnboarding()
+                    }
+                } header: {
+                    Text("Seviye")
+                } footer: {
+                    Text("Seri dondurucu: hedefini 7 gün üst üste tamamladıkça 1 tane kazanırsın (en fazla 2). Bir gün kaçırırsan otomatik kullanılır ve serin bozulmaz.")
                 }
 
                 Section("Hedefler") {
@@ -83,17 +112,37 @@ struct StatsView: View {
                     }
                 }
 
-                Section {
-                    Label(Store.isShared ? "Widget bağlantısı çalışıyor" : "Widget veri paylaşımı kapalı",
-                          systemImage: Store.isShared ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
-                        .foregroundStyle(Store.isShared ? Color.green : Color.orange)
-                } header: {
-                    Text("Widget")
-                } footer: {
-                    Text(Store.isShared
-                         ? "Ana ekrana uzun bas → + → Ezber ile widget ekleyebilirsin."
-                         : "Uygulama çalışır ama widget kartları göremez. Kurulum rehberindeki 'Widget çalışmıyorsa' kısmına bak.")
+                if showDiagnostics {
+                    Section("Geliştirici") {
+                        Label(Store.isShared ? "Widget bağlantısı çalışıyor" : "Widget veri paylaşımı kapalı",
+                              systemImage: Store.isShared ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(Store.isShared ? Color.green : Color.orange)
+                        Text(Store.diagnosticsText)
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                        Button {
+                            UIPasteboard.general.string = Store.diagnosticsText
+                        } label: {
+                            Label("Raporu kopyala", systemImage: "doc.on.doc")
+                        }
+                    }
                 }
+
+                // Gizli geliştirici menüsü: sürüm yazısına 5 kez dokun
+                Text("Ezber \(appVersion)")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        versionTaps += 1
+                        if versionTaps >= 5 {
+                            versionTaps = 0
+                            withAnimation { showDiagnostics.toggle() }
+                        }
+                    }
+                    .listRowBackground(Color.clear)
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background.ignoresSafeArea())

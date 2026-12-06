@@ -6,17 +6,48 @@ final class AppModel: ObservableObject {
     @Published var data: AppData
 
     init() {
-        data = Store.load()
-        Store.save(data) // ilk açılışta hazır desteyi diske yaz, widget da görsün
+        var loaded = Store.load()
+        loaded.applyStreakFreezes()
+        data = loaded
+        Store.save(data)
     }
 
-    func reload() { data = Store.load() }
+    func reload() {
+        var loaded = Store.load()
+        loaded.applyStreakFreezes()
+        data = loaded
+        Store.save(data)
+    }
+
     func persist() { Store.save(data) }
 
-    func review(cardID: UUID, grade: Grade) {
-        data.review(cardID: cardID, grade: grade)
+    @discardableResult
+    func review(cardID: UUID, grade: Grade) -> ReviewOutcome {
+        let outcome = data.review(cardID: cardID, grade: grade)
+        persist()
+        return outcome
+    }
+
+    // MARK: Seviye / ilk açılış
+
+    func completeOnboarding(level: CEFR, goal: Int) {
+        data.completeOnboarding(level: level, goal: goal)
         persist()
     }
+
+    func restartOnboarding() {
+        data.onboardingDone = false
+        persist()
+    }
+
+    @discardableResult
+    func addLevelDeck(_ level: CEFR) -> Int {
+        let n = data.addLevelDeck(level)
+        persist()
+        return n
+    }
+
+    // MARK: Kart / deste
 
     func addCard(_ card: Card) {
         data.cards.append(card)

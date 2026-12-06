@@ -58,9 +58,9 @@ telefonu bağla, Sideloadly'de aynı IPA ile tekrar **Start**. Kartların ve ile
 
 ## Widget çalışmıyorsa
 
-Uygulamada **İstatistik → Widget** kısmına bak:
+Uygulamada gizli geliştirici menüsünü aç (aşağıya bak):
 - ✅ **"Widget bağlantısı çalışıyor"** → her şey yolunda.
-- ⚠️ **"Widget veri paylaşımı kapalı"** → Uygulama yine sorunsuz çalışır, ama widget kartları göremez. Bu, ücretsiz hesapla imzalarken App Group izninin
+- ⚠️ (Gizli menüde) **"Widget veri paylaşımı kapalı"** → Uygulama yine sorunsuz çalışır, ama widget kartları göremez. Bu, ücretsiz hesapla imzalarken App Group izninin
   geçmediği anlamına gelir. Sideloadly'de **Advanced Options** altındaki ayarlarla bir kez daha dene. Olmazsa bana yaz, beraber başka bir yöntem deneriz.
 
 ---
@@ -71,3 +71,18 @@ Uygulamada **İstatistik → Widget** kısmına bak:
   Butonların altında kartın bir dahaki sefere ne zaman geleceği yazar.
 - **Desteler:** Yeni deste (İngilizce, Almanca, Japonca ...), kart ekleme, **"Türkçesini otomatik bul"** ile iPhone'un kendi çevirisi, **Toplu ekle** ile tek seferde onlarca kelime.
 - **İstatistik:** Seri, günlük hedef, günde kaç yeni kelime gelsin, akşam hatırlatma bildirimi.
+
+---
+
+## Güncelleme yükleme (yeni sürüm geldiğinde)
+
+1. GitHub'da repoya gir → **Add file → Upload files**.
+2. Yeni zip'ten çıkan klasörün içindeki **App**, **Shared**, **Widget** klasörlerini ve **project.yml** dosyasını sürükle.
+   Aynı isimli dosyaların üzerine yazılır, yeni dosyalar eklenir.
+3. **Commit changes** → **Actions**'ta derleme biter → yeni **Ezber-ipa**'yı indir.
+4. Sideloadly'de **aynı Apple ID** ile kur. Kartların ve serin silinmez.
+
+## Gizli geliştirici menüsü
+
+**İstatistik** ekranının en altındaki **"Ezber 1.1"** yazısına **5 kez** dokun.
+Widget bağlantı durumu ve sorun raporu orada çıkar (normal kullanıcılar görmez).

@@ -7,6 +7,11 @@ struct DecksView: View {
     @EnvironmentObject var model: AppModel
     @State private var showNewDeck = false
     @State private var deckToDelete: Deck? = nil
+    @State private var addedInfo: (CEFR, Int)? = nil
+
+    private var availableLevels: [CEFR] {
+        CEFR.allCases.filter { level in !model.data.decks.contains { $0.level == level.rawValue } }
+    }
 
     var body: some View {
         NavigationStack {
@@ -35,8 +40,22 @@ struct DecksView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showNewDeck = true
+                    Menu {
+                        Button {
+                            showNewDeck = true
+                        } label: {
+                            Label("Kendi destemi oluştur", systemImage: "square.and.pencil")
+                        }
+                        Menu {
+                            ForEach(availableLevels) { level in
+                                Button("\(level.emoji) \(level.deckName)") {
+                                    addedInfo = (level, model.addLevelDeck(level))
+                                }
+                            }
+                        } label: {
+                            Label("Seviye destesi ekle", systemImage: "graduationcap")
+                        }
+                        .disabled(availableLevels.isEmpty)
                     } label: {
                         Image(systemName: "plus.circle.fill")
                     }
@@ -55,6 +74,12 @@ struct DecksView: View {
                 }
             } message: { _ in
                 Text("Bu işlem geri alınamaz.")
+            }
+            .alert(addedInfo.map { "\($0.0.deckName) eklendi" } ?? "",
+                   isPresented: Binding(get: { addedInfo != nil }, set: { if !$0 { addedInfo = nil } })) {
+                Button("Tamam") {}
+            } message: {
+                Text("\(addedInfo?.1 ?? 0) yeni kelime eklendi. Destelerinde zaten olan kelimeler atlandı.")
             }
         }
     }

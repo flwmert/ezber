@@ -27,6 +27,10 @@ struct ContentView: View {
                 .tabItem { Label("İstatistik", systemImage: "chart.bar.fill") }
         }
         .tint(Theme.accent)
+        .fullScreenCover(isPresented: Binding(get: { !model.data.onboardingDone },
+                                              set: { _ in })) {
+            OnboardingView().environmentObject(model)
+        }
         .onChange(of: scenePhase) { _, phase in
             // Widget'ta çalıştığın kartlar uygulamaya da yansısın
             if phase == .active { model.reload() }
