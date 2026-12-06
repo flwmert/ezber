@@ -1,0 +1,58 @@
+name: IPA Derle
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode sürümü
+        run: xcodebuild -version
+
+      - name: XcodeGen kur
+        run: brew install xcodegen
+
+      - name: Xcode projesini oluştur
+        run: xcodegen generate
+
+      - name: Derle (imzasız)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Ezber.xcodeproj \
+            -scheme Ezber \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build | tee build.log | grep -E "error:|warning: unable|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Build/Products/Release-iphoneos/Ezber.app
+
+      - name: Hata kaydını göster (derleme başarısızsa)
+        if: failure()
+        run: grep -n -B2 -A6 "error:" build.log | head -200 || true
+
+      - name: IPA paketle
+        run: |
+          APP=build/Build/Products/Release-iphoneos/Ezber.app
+          codesign -f -s - --entitlements Support/Widget.entitlements "$APP/PlugIns/EzberWidget.appex"
+          codesign -f -s - --entitlements Support/App.entitlements "$APP"
+          rm -rf Payload && mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry Ezber.ipa Payload
+          ls -lh Ezber.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ezber-ipa
+          path: Ezber.ipa
+          if-no-files-found: error
