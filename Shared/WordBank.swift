@@ -7,12 +7,12 @@ enum WordBank {
 
     static func words(for level: CEFR) -> [Word] {
         switch level {
-        case .a1: return a1
-        case .a2: return a2
-        case .b1: return b1
-        case .b2: return b2
-        case .c1: return c1
-        case .c2: return c2
+        case .a1: return a1 + a1Extra
+        case .a2: return a2 + a2Extra
+        case .b1: return b1 + b1Extra
+        case .b2: return b2 + b2Extra
+        case .c1: return c1 + c1Extra
+        case .c2: return c2 + c2Extra
         }
     }
 
