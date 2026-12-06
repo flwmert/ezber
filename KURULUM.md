@@ -84,5 +84,5 @@ Uygulamada gizli geliştirici menüsünü aç (aşağıya bak):
 
 ## Gizli geliştirici menüsü
 
-**İstatistik** ekranının en altındaki **"Ezber 1.1"** yazısına **5 kez** dokun.
+**Profil** ekranının en altındaki **"Ezber 1.x"** (sürüm numarası) yazısına **5 kez** dokun.
 Widget bağlantı durumu ve sorun raporu orada çıkar (normal kullanıcılar görmez).

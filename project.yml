@@ -9,8 +9,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.1"
-    CURRENT_PROJECT_VERSION: "2"
+    MARKETING_VERSION: "1.2"
+    CURRENT_PROJECT_VERSION: "3"
     TARGETED_DEVICE_FAMILY: "1"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Manual
@@ -34,6 +34,8 @@ targets:
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         ITSAppUsesNonExemptEncryption: false
+        NSMicrophoneUsageDescription: "Telaffuz alıştırmasında söylediğin kelimeyi dinlemek için mikrofon kullanılır."
+        NSSpeechRecognitionUsageDescription: "Telaffuzunun doğru olup olmadığını anlamak için konuşma tanıma kullanılır."
     entitlements:
       path: Support/App.entitlements
       properties:
