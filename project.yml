@@ -10,7 +10,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "2.0"
-    CURRENT_PROJECT_VERSION: "4"
+    CURRENT_PROJECT_VERSION: "5"
     TARGETED_DEVICE_FAMILY: "1"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Manual
@@ -24,6 +24,11 @@ targets:
     sources:
       - App
       - Shared
+      # Doğal insan sesi kayıtları (tools/voices/make_voices.py üretir); klasör olarak eklenir
+      - path: Resources/Voices
+        type: folder
+        buildPhase: resources
+        optional: true
     info:
       path: Support/App-Info.plist
       properties:

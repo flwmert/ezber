@@ -423,6 +423,7 @@ struct SentenceExercise: View {
                         SpeechBubble(text: "🔊 Tekrar dinle")
                     }
                     .buttonStyle(.plain)
+                    SpeakButton(text: ex.item.exEN, voice: ex.item.voice, slow: true, size: 44)
                 } else {
                     SpeechBubble(text: ex.item.exTR)
                 }

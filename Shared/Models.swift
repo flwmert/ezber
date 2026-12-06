@@ -312,6 +312,7 @@ struct AppData: Codable {
     var speakPausedUntil: Date? = nil
     var autoSpeak: Bool = true
     var slowSpeech: Bool = false
+    var naturalVoice: Bool = true
     var accent: String = "en-US"
 
     // Bakım
@@ -338,7 +339,7 @@ struct AppData: Codable {
         case studySeconds, bestQuickScore
         case name, motivation, joinDate, dailyXPGoal
         case themeID, ownedThemes, accessory, ownedAccessories, soundEffects, haptics, speakExercises
-        case listenExercises, speakPausedUntil, autoSpeak, slowSpeech, accent
+        case listenExercises, speakPausedUntil, autoSpeak, slowSpeech, naturalVoice, accent
         case lastBackup, wordBankVersion, schemaVersion, lastSeenVersion, pendingFirstLesson
     }
 
@@ -400,6 +401,7 @@ struct AppData: Codable {
         speakPausedUntil = try? c.decodeIfPresent(Date.self, forKey: .speakPausedUntil)
         autoSpeak = v(.autoSpeak, true)
         slowSpeech = v(.slowSpeech, false)
+        naturalVoice = v(.naturalVoice, true)
         accent = v(.accent, "en-US")
         lastBackup = try? c.decodeIfPresent(Date.self, forKey: .lastBackup)
         wordBankVersion = v(.wordBankVersion, 1)
