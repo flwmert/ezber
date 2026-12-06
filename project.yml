@@ -9,8 +9,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.2"
-    CURRENT_PROJECT_VERSION: "3"
+    MARKETING_VERSION: "2.0"
+    CURRENT_PROJECT_VERSION: "4"
     TARGETED_DEVICE_FAMILY: "1"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Manual
@@ -30,10 +30,15 @@ targets:
         CFBundleDisplayName: Ezber
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIColorName: LaunchBackground
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         ITSAppUsesNonExemptEncryption: false
+        CFBundleURLTypes:
+          - CFBundleURLName: com.mati.ezber
+            CFBundleURLSchemes:
+              - ezber
         NSMicrophoneUsageDescription: "Telaffuz alıştırmasında söylediğin kelimeyi dinlemek için mikrofon kullanılır."
         NSSpeechRecognitionUsageDescription: "Telaffuzunun doğru olup olmadığını anlamak için konuşma tanıma kullanılır."
     entitlements:
