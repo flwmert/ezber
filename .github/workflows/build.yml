@@ -2,7 +2,7 @@ name: IPA Derle
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, "ezber-*"]
   workflow_dispatch:
 
 jobs:
@@ -34,8 +34,14 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build | tee build.log | grep -E "error:|warning: unable|BUILD (SUCCEEDED|FAILED)" || true
-          test -d build/Build/Products/Release-iphoneos/Ezber.app
+            build > build.log 2>&1 || true
+          if grep -q "BUILD SUCCEEDED" build.log; then
+            echo "✅ Derleme başarılı"
+          else
+            echo "❌ Derleme hataları:"
+            grep -E "error:" build.log | sed 's|/Users/runner/work/[^ ]*/ezber/||' | sort -u | head -150
+            exit 1
+          fi
 
       - name: Hata kaydını göster (derleme başarısızsa)
         if: failure()
@@ -44,6 +50,7 @@ jobs:
       - name: IPA paketle
         run: |
           APP=build/Build/Products/Release-iphoneos/Ezber.app
+          # Yan yükleme araçları App Group iznini görebilsin diye entitlement'larla geçici (ad-hoc) imza
           codesign -f -s - --entitlements Support/Widget.entitlements "$APP/PlugIns/EzberWidget.appex"
           codesign -f -s - --entitlements Support/App.entitlements "$APP"
           rm -rf Payload && mkdir Payload

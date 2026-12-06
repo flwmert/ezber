@@ -1,88 +1,61 @@
-# Ezber: iPhone'a kurulum rehberi
+# Ezber 2.0: kurulum ve güncelleme rehberi
 
-Ezber; aralıklı tekrar yöntemiyle çalışan, ana ekran ve kilit ekranı widget'ı olan bir kelime kartı uygulaması.
-Mac'in olmadığı için uygulamayı GitHub derliyor, sen de Windows'tan Sideloadly ile telefonuna kuruyorsun.
-
----
-
-## 1) GitHub'da IPA'yı derlet (tek seferlik kurulum, ~15 dk)
-
-1. https://github.com adresinden ücretsiz hesap aç (hesabın varsa giriş yap).
-2. Sağ üstteki **+** → **New repository**.
-   - Ad: `ezber`
-   - **Public** seç. Public repolarda Mac derleme süresi ücretsiz; private repoda aylık ücretsiz süre var ama Mac makinesi o süreyi hızlı bitiriyor.
-   - **Create repository**.
-3. Açılan sayfada **uploading an existing file** bağlantısına tıkla.
-4. Bu zip'ten çıkan **Ezber klasörünün İÇİNDEKİ her şeyi** (App, Shared, Widget, Support, .github, project.yml ...) sürükleyip bırak.
-   - ⚠️ `.github` klasörünün de yüklendiğinden emin ol. Derleme talimatı onun içinde.
-   - Sürükleyince `.github` görünmezse: repoda **Add file → Create new file** de, dosya adına `.github/workflows/build.yml` yaz ve zip'teki aynı dosyanın içeriğini yapıştır.
-5. **Commit changes**.
-6. Üstteki **Actions** sekmesine geç. "IPA Derle" kendiliğinden başlar (başlamazsa: soldan **IPA Derle** → **Run workflow**).
-7. 5-10 dakika sonra yeşil tik çıkar. Çalışmaya tıkla, en alttaki **Artifacts** bölümünden **Ezber-ipa** dosyasını indir. İndirdiğin zip'in içinden `Ezber.ipa` çıkacak.
-
-❌ Kırmızı çarpı çıkarsa: çalışmaya tıkla, **"Hata kaydını göster"** adımını aç ve oradaki yazıları bana gönder, düzeltirim.
+Ezber; Duolingo tarzı öğrenme yolu, aralıklı tekrar, seri, görevler, temalar ve widget'ı olan bir İngilizce kelime uygulaması.
+Mac olmadığı için uygulamayı GitHub derliyor, sen de Windows'tan AltStore ile telefonuna kuruyorsun.
 
 ---
 
-## 2) Telefonu hazırla (tek seferlik)
+## 1.x'ten 2.0'a güncelleme (sende repo zaten var)
 
-1. iPhone'u kabloyla bilgisayara bağla.
-2. Windows'a **iTunes** ve **iCloud**'u Apple'ın sitesinden indirip kur (Microsoft Store sürümleri değil, Apple sitesindeki "Windows için" sürümleri. Sideloadly'nin sitesinde linkleri var).
-3. https://sideloadly.io adresinden **Sideloadly**'yi indir, kur.
+1. GitHub'da **flwmert/ezber** reposuna gir.
+2. **App** klasörüne gir → **Add file → Upload files** → zip'teki **App klasörünün içindeki her şeyi** sürükle
+   (`Assets.xcassets` klasörü dahil). Aynı isimli dosyaların üzerine yazılır, yeniler eklenir → **Commit changes**.
+3. Aynısını **Shared** ve **Widget** klasörleri için yap.
+4. Ana sayfaya dön → **Add file → Upload files** → **project.yml** ve **KURULUM.md** → **Commit changes**.
+5. **Actions** sekmesinde "IPA Derle" kendiliğinden başlar. 5-10 dk sonra yeşil tik çıkınca **Artifacts → Ezber-ipa**'yı indir, zip'ten `Ezber.ipa`'yı çıkar.
 
----
+⚠️ Repoda `App/StudyView.swift`, `Shared/StarterDeck.swift` ya da `Shared/WordBankExtra.swift` kaldıysa sil; 2.0'da kullanılmıyorlar.
 
-## 3) IPA'yı kur
-
-1. Sideloadly'yi aç, `Ezber.ipa` dosyasını pencereye sürükle.
-2. **Apple ID** kutusuna kendi Apple ID'ni yaz → **Start**. Şifreni Sideloadly soracak.
-   (İstersen bu iş için ikinci, boş bir Apple ID açıp onu da kullanabilirsin.)
-3. Bitince telefonda:
-   - **Ayarlar → Gizlilik ve Güvenlik → Geliştirici Modu** → aç (telefon yeniden başlar).
-   - **Ayarlar → Genel → VPN ve Cihaz Yönetimi** → Apple ID'ne dokun → **Güven**.
-4. Ezber'i aç. 60 kelimelik "Günlük İngilizce" destesi hazır geliyor.
-
-### Widget'ı ekle
-Ana ekranda boş bir yere uzun bas → sol üstte **+** (veya **Düzenle → Widget Ekle**) → **Ezber** → küçük ya da orta boyu seç.
-Kilit ekranı için: kilit ekranına uzun bas → **Özelleştir** → **Kilit Ekranı** → widget alanına **Ezber**'i ekle.
+❌ Kırmızı çarpı çıkarsa: çalışmaya tıkla → **"Hata kaydını göster"** adımını aç → yazanların ekran görüntüsünü bana gönder.
 
 ---
 
-## 4) 7 günde bir yenileme
+## Telefona kurulum (AltStore)
 
-Ücretsiz Apple ID ile kurulan uygulamalar 7 gün sonra açılmaz. **Veriler silinmez**, sadece imzayı yenilemen gerekir:
-telefonu bağla, Sideloadly'de aynı IPA ile tekrar **Start**. Kartların ve ilerlemen yerinde durur.
-(Sideloadly'deki **Auto refresh** seçeneğini açarsan, bilgisayar ve telefon aynı Wi-Fi'dayken kendisi yeniler.)
+1. Bilgisayarda **AltServer** açık olsun, iPhone kabloyla bağlı ya da aynı Wi-Fi'da olsun.
+2. Görev çubuğundaki AltServer simgesine **Shift + tıkla** → **Sideload .ipa…** → iPhone'u seç → `Ezber.ipa`.
+3. **Daha önce kurduğun Apple ID ile** kur. Böylece kelimelerin, serin ve XP'n aynen korunur.
+4. Uygulamayı açınca "Ezber 2.0'a hoş geldin" ekranı çıkar.
 
----
-
-## Widget çalışmıyorsa
-
-Uygulamada gizli geliştirici menüsünü aç (aşağıya bak):
-- ✅ **"Widget bağlantısı çalışıyor"** → her şey yolunda.
-- ⚠️ (Gizli menüde) **"Widget veri paylaşımı kapalı"** → Uygulama yine sorunsuz çalışır, ama widget kartları göremez. Bu, ücretsiz hesapla imzalarken App Group izninin
-  geçmediği anlamına gelir. Sideloadly'de **Advanced Options** altındaki ayarlarla bir kez daha dene. Olmazsa bana yaz, beraber başka bir yöntem deneriz.
+### 7 günde bir yenileme
+Ücretsiz Apple ID ile kurulan uygulamalar 7 gün sonra açılmaz. Veriler silinmez:
+telefondaki **AltStore → My Apps → Refresh All** (bilgisayarda AltServer açıkken).
 
 ---
 
-## Uygulamanın kullanımı
+## Widget
 
-- **Çalış:** Kartı görürsün → **Göster** (veya karta dokun) → "Bilemedim / Zorlandım / Bildim / Çok kolay".
-  Butonların altında kartın bir dahaki sefere ne zaman geleceği yazar.
-- **Desteler:** Yeni deste (İngilizce, Almanca, Japonca ...), kart ekleme, **"Türkçesini otomatik bul"** ile iPhone'un kendi çevirisi, **Toplu ekle** ile tek seferde onlarca kelime.
-- **İstatistik:** Seri, günlük hedef, günde kaç yeni kelime gelsin, akşam hatırlatma bildirimi.
+Ana ekranda boş yere uzun bas → sol üstte **Düzenle → Widget ekle** → **Ezber**. İki çeşit var:
+- **Kelime tekrarı:** Uygulamayı açmadan tekrar et (Göster → Unuttum / Zor / Bildim / Kolay). Tekrar yoksa günün kelimesi.
+- **Seri ve hedef:** Serin, günlük XP hedefin, haftan ve görevlerin. Kilit ekranına da eklenebilir.
 
 ---
 
-## Güncelleme yükleme (yeni sürüm geldiğinde)
+## Yenilikler (2.0)
 
-1. GitHub'da repoya gir → **Add file → Upload files**.
-2. Yeni zip'ten çıkan klasörün içindeki **App**, **Shared**, **Widget** klasörlerini ve **project.yml** dosyasını sürükle.
-   Aynı isimli dosyaların üzerine yazılır, yeni dosyalar eklenir.
-3. **Commit changes** → **Actions**'ta derleme biter → yeni **Ezber-ipa**'yı indir.
-4. Sideloadly'de **aynı Apple ID** ile kur. Kartların ve serin silinmez.
+- **Öğrenme yolu:** A1'den C2'ye 58 ünite, 4-5 kelimelik kısa dersler, ünite testleri, yıldızlar, "buraya atla" testi.
+- **7 alıştırma türü:** Yeni kelime kartı, anlamını seç, kelimeyi seç, dinle ve seç, eşleştir, yazarak cevap, cümle kur, sesli söyle.
+- **Konu kursları:** Phrasal verbs, deyimler, seyahat, iş ve oyun İngilizcesi.
+- **Seri:** Takvim, seri dondurucu, bozulan seriyi onarma (3 ders ya da elmas), seri ödülleri, paylaşılabilir seri kartı.
+- **Oyunlaştırma:** XP seviyeleri, 💎 elmas, günlük görevler, 30 rozet, 60 saniyelik hızlı tur.
+- **Mağaza:** 8 tema (Gece, Gündüz, OLED, Okyanus, Orman, Gün Batımı, Sakura, Neon) ve maskot Kıvı için aksesuarlar.
+- **Akıllı tekrar:** Unutmak üzere olduğun kelimeler zamanında karşına çıkar; dinleme, konuşma, yazma ve zor kelime antrenmanları.
+- **Kendi destelerin:** 9 dil, otomatik çeviri, toplu ekleme, arama, durdurma ve baştan öğrenme.
+- **Diğer:** Akıllı hatırlatma, yedekleme ve geri yükleme, aksan seçimi (ABD / İngiltere / Avustralya), ses ve titreşim ayarları.
+
+---
 
 ## Gizli geliştirici menüsü
 
-**Profil** ekranının en altındaki **"Ezber 1.x"** (sürüm numarası) yazısına **5 kez** dokun.
-Widget bağlantı durumu ve sorun raporu orada çıkar (normal kullanıcılar görmez).
+**Profil → ⚙️ Ayarlar** ekranının en altındaki **"Ezber 2.0"** yazısına **5 kez** dokun.
+Widget bağlantı durumu orada çıkar (normal kullanıcılar görmez). "Paylaşım: YOK" yazıyorsa widget veriyi göremiyor demektir; bana yaz.
