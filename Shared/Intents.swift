@@ -1,6 +1,5 @@
 import AppIntents
 import Foundation
-import UserNotifications
 
 /// Widget'taki "Göster" butonu
 struct RevealCardIntent: AppIntent {
@@ -21,7 +20,7 @@ struct RevealCardIntent: AppIntent {
     }
 }
 
-/// Widget'taki "Bildim / Bilemedim" butonları
+/// Widget'taki "Biliyordum / Bilemedim" butonları
 struct GradeCardIntent: AppIntent {
     static let title: LocalizedStringResource = "Kartı değerlendir"
     static let isDiscoverable: Bool = false
@@ -43,13 +42,8 @@ struct GradeCardIntent: AppIntent {
             return .result()
         }
         var data = Store.load()
-        let outcome = data.review(cardID: id, grade: g)
+        data.widgetReview(cardID: id, grade: g)
         Store.save(data)
-        if outcome.goalJustMet {
-            // Hedef widget'tan tamamlandıysa bugünkü "serin tehlikede" bildirimini iptal et
-            UNUserNotificationCenter.current()
-                .removePendingNotificationRequests(withIdentifiers: ["ezber.day.\(AppData.dayKey())"])
-        }
         return .result()
     }
 }

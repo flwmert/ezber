@@ -125,6 +125,12 @@ enum Store {
         return AppData(decks: [], cards: []) // ilk açılış: seviye testi desteleri oluşturacak
     }
 
+    /// Diskte okunabilir bir kayıt varsa döndürür (yoksa nil; boş veriyle üzerine yazmamak için)
+    static func loadExisting() -> AppData? {
+        guard let raw = try? Data(contentsOf: fileURL) else { return nil }
+        return try? JSONDecoder().decode(AppData.self, from: raw)
+    }
+
     static func save(_ appData: AppData) {
         if let raw = try? JSONEncoder().encode(appData) {
             try? raw.write(to: fileURL, options: .atomic)

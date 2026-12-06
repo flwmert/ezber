@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - Kart
+// MARK: - Kart (aralıklı tekrar kaydı)
 
 struct Card: Codable, Identifiable, Hashable {
     var id: UUID = UUID()
@@ -19,8 +19,57 @@ struct Card: Codable, Identifiable, Hashable {
     var due: Date = Date()
     var created: Date = Date()
     var lastReview: Date? = nil
+    var right: Int = 0
+    var wrong: Int = 0
+    var suspended: Bool = false
+
+    enum CodingKeys: String, CodingKey {
+        case id, front, back, example, deckID, interval, ease, reps, lapses, due, created, lastReview
+        case right, wrong, suspended
+    }
 
     var isNew: Bool { lastReview == nil }
+
+    /// 0...4 arası kelime gücü
+    var strength: Int {
+        if isNew { return 0 }
+        if interval >= 21 { return 4 }
+        if interval >= 7 { return 3 }
+        if interval >= 3 { return 2 }
+        return 1
+    }
+
+    var strengthName: String {
+        switch strength {
+        case 0: return "Yeni"
+        case 1: return "Zayıf"
+        case 2: return "Gelişiyor"
+        case 3: return "İyi"
+        default: return "Usta"
+        }
+    }
+}
+
+extension Card {
+    // Eski sürümlerin kayıtları da açılabilsin diye (memberwise init korunur)
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        front = try c.decode(String.self, forKey: .front)
+        back = try c.decode(String.self, forKey: .back)
+        example = (try? c.decodeIfPresent(String.self, forKey: .example)) ?? ""
+        deckID = try c.decode(UUID.self, forKey: .deckID)
+        interval = (try? c.decodeIfPresent(Int.self, forKey: .interval)) ?? 0
+        ease = (try? c.decodeIfPresent(Double.self, forKey: .ease)) ?? 2.5
+        reps = (try? c.decodeIfPresent(Int.self, forKey: .reps)) ?? 0
+        lapses = (try? c.decodeIfPresent(Int.self, forKey: .lapses)) ?? 0
+        due = (try? c.decodeIfPresent(Date.self, forKey: .due)) ?? Date()
+        created = (try? c.decodeIfPresent(Date.self, forKey: .created)) ?? Date()
+        lastReview = try? c.decodeIfPresent(Date.self, forKey: .lastReview)
+        right = (try? c.decodeIfPresent(Int.self, forKey: .right)) ?? 0
+        wrong = (try? c.decodeIfPresent(Int.self, forKey: .wrong)) ?? 0
+        suspended = (try? c.decodeIfPresent(Bool.self, forKey: .suspended)) ?? false
+    }
 }
 
 // MARK: - Deste
@@ -30,39 +79,23 @@ struct Deck: Codable, Identifiable, Hashable {
     var name: String
     /// Öğrenilen dilin kodu (en, de, fr...)
     var language: String = "en"
-    /// Hazır seviye destesiyse "A1"..."C2"
+    /// Kurs seviyesinin destesi ise "A1"..."C2"
     var level: String? = nil
-    /// Hazır konu destesiyse konu kimliği
+    /// Konu kursunun destesi ise kurs kimliği
     var topic: String? = nil
+
+    var isCustom: Bool { level == nil && topic == nil }
 }
 
 // MARK: - Puan
 
 enum Grade: Int, Codable, CaseIterable {
     case again = 0, hard = 1, good = 2, easy = 3
-
-    var title: String {
-        switch self {
-        case .again: return "Bilemedim"
-        case .hard: return "Zorlandım"
-        case .good: return "Bildim"
-        case .easy: return "Çok kolay"
-        }
-    }
-
-    var shortTitle: String {
-        switch self {
-        case .again: return "Tekrar"
-        case .hard: return "Zor"
-        case .good: return "İyi"
-        case .easy: return "Kolay"
-        }
-    }
 }
 
-// MARK: - İngilizce seviyeleri
+// MARK: - Seviyeler
 
-enum CEFR: String, CaseIterable, Codable, Identifiable {
+enum CEFR: String, CaseIterable, Codable, Identifiable, Comparable {
     case a1 = "A1", a2 = "A2", b1 = "B1", b2 = "B2", c1 = "C1", c2 = "C2"
 
     var id: String { rawValue }
@@ -80,12 +113,12 @@ enum CEFR: String, CaseIterable, Codable, Identifiable {
 
     var summary: String {
         switch self {
-        case .a1: return "Çok az biliyorum ya da sıfırdan başlıyorum"
+        case .a1: return "Sıfırdan ya da çok az biliyorum"
         case .a2: return "Basit cümleleri anlıyorum"
         case .b1: return "Günlük konuşmaları idare ediyorum"
         case .b2: return "Dizi ve videoları büyük ölçüde anlıyorum"
         case .c1: return "Rahat konuşuyor, akıcı okuyorum"
-        case .c2: return "Ana dili gibi; nadir kelimeleri öğrenmek istiyorum"
+        case .c2: return "Neredeyse ana dili gibi"
         }
     }
 
@@ -100,45 +133,19 @@ enum CEFR: String, CaseIterable, Codable, Identifiable {
         }
     }
 
+    var index: Int { CEFR.allCases.firstIndex(of: self) ?? 0 }
+
     var next: CEFR? {
-        guard let i = CEFR.allCases.firstIndex(of: self), i + 1 < CEFR.allCases.count else { return nil }
-        return CEFR.allCases[i + 1]
+        let i = index + 1
+        return i < CEFR.allCases.count ? CEFR.allCases[i] : nil
     }
 
     var deckName: String { "\(rawValue) · \(title)" }
+
+    static func < (a: CEFR, b: CEFR) -> Bool { a.index < b.index }
 }
 
-// MARK: - Konu desteleri
-
-enum Topic: String, CaseIterable, Codable, Identifiable {
-    case phrasal, idioms, travel, business, gaming
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .phrasal: return "Phrasal Verbs"
-        case .idioms: return "Deyimler"
-        case .travel: return "Seyahat"
-        case .business: return "İş İngilizcesi"
-        case .gaming: return "Oyun & İnternet"
-        }
-    }
-
-    var emoji: String {
-        switch self {
-        case .phrasal: return "🧩"
-        case .idioms: return "💬"
-        case .travel: return "✈️"
-        case .business: return "💼"
-        case .gaming: return "🎮"
-        }
-    }
-
-    var deckName: String { "\(emoji) \(title)" }
-}
-
-// MARK: - Diller
+// MARK: - Diller (kişisel desteler için)
 
 struct StudyLanguage: Identifiable, Hashable {
     let code: String
@@ -165,7 +172,7 @@ enum Languages {
     }
 }
 
-// MARK: - Günlük sayaçlar (görevler ve rozetler için)
+// MARK: - Günlük sayaçlar
 
 struct DayStats: Codable {
     var reviews = 0
@@ -179,85 +186,83 @@ struct DayStats: Codable {
     var blank = 0
     var combo = 0
     var bestCombo = 0
-
-    init() {}
+    var lessons = 0
+    var xp = 0
+    var listen = 0
+    var perfect = 0
+    var seconds = 0
 
     enum CodingKeys: String, CodingKey {
         case reviews, correct, again, hardCorrect, newSeen, typed, quiz, pron, blank, combo, bestCombo
+        case lessons, xp, listen, perfect, seconds
     }
+}
 
+extension DayStats {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        reviews = try c.decodeIfPresent(Int.self, forKey: .reviews) ?? 0
-        correct = try c.decodeIfPresent(Int.self, forKey: .correct) ?? 0
-        again = try c.decodeIfPresent(Int.self, forKey: .again) ?? 0
-        hardCorrect = try c.decodeIfPresent(Int.self, forKey: .hardCorrect) ?? 0
-        newSeen = try c.decodeIfPresent(Int.self, forKey: .newSeen) ?? 0
-        typed = try c.decodeIfPresent(Int.self, forKey: .typed) ?? 0
-        quiz = try c.decodeIfPresent(Int.self, forKey: .quiz) ?? 0
-        pron = try c.decodeIfPresent(Int.self, forKey: .pron) ?? 0
-        blank = try c.decodeIfPresent(Int.self, forKey: .blank) ?? 0
-        combo = try c.decodeIfPresent(Int.self, forKey: .combo) ?? 0
-        bestCombo = try c.decodeIfPresent(Int.self, forKey: .bestCombo) ?? 0
+        func v(_ k: CodingKeys) -> Int { (try? c.decodeIfPresent(Int.self, forKey: k)) ?? 0 }
+        self.init()
+        reviews = v(.reviews); correct = v(.correct); again = v(.again); hardCorrect = v(.hardCorrect)
+        newSeen = v(.newSeen); typed = v(.typed); quiz = v(.quiz); pron = v(.pron); blank = v(.blank)
+        combo = v(.combo); bestCombo = v(.bestCombo); lessons = v(.lessons); xp = v(.xp)
+        listen = v(.listen); perfect = v(.perfect); seconds = v(.seconds)
     }
 }
 
-enum PracticeKind: String {
-    case quiz, blank, pron, exam
-}
-
-/// Kullanıcıya küçük bildirim (toast) olarak gösterilen olaylar
+/// Kullanıcıya gösterilen olaylar (görev, rozet, seviye...)
 enum GameEvent: Equatable {
     case questDone(String, Int)
     case allQuestsDone(Int)
     case badge(String)
     case levelUp(Int)
     case streakRepaired(Int)
+    case milestone(Int, Int)
 
     var message: String {
         switch self {
-        case .questDone(let title, let xp): return "✅ Görev tamamlandı: \(title)  +\(xp) XP"
-        case .allQuestsDone(let xp): return "🎯 Bugünün tüm görevleri bitti!  +\(xp) XP"
+        case .questDone(let title, let gems): return "✅ Görev tamam: \(title)  +\(gems) 💎"
+        case .allQuestsDone(let gems): return "🎁 Günün tüm görevleri bitti!  +\(gems) 💎"
         case .badge(let name): return "🏅 Yeni rozet: \(name)"
         case .levelUp(let level): return "⭐ Seviye atladın! Artık seviye \(level)"
         case .streakRepaired(let s): return "❤️‍🩹 Serin geri geldi: \(s) gün!"
+        case .milestone(let days, let gems): return "🔥 \(days) günlük seri ödülü  +\(gems) 💎"
         }
     }
-}
 
-// MARK: - Tekrar sonucu
-
-struct ReviewOutcome {
-    var goalJustMet = false
-    var freezeEarned = false
-    var streak = 0
-    var events: [GameEvent] = []
+    var icon: String {
+        switch self {
+        case .questDone: return "✅"
+        case .allQuestsDone: return "🎁"
+        case .badge: return "🏅"
+        case .levelUp: return "⭐"
+        case .streakRepaired: return "❤️‍🩹"
+        case .milestone: return "🔥"
+        }
+    }
 }
 
 // MARK: - Tüm uygulama verisi
 
 struct AppData: Codable {
+    static let currentSchema = 2
     static let currentWordBankVersion = 2
 
     var decks: [Deck] = []
     var cards: [Card] = []
     var dailyGoal: Int = 10
     var newPerDay: Int = 10
-    /// "yyyy-MM-dd" -> o gün yapılan tekrar sayısı
+    /// "yyyy-MM-dd" -> o gün cevaplanan tekrar sayısı
     var history: [String: Int] = [:]
-    /// "yyyy-MM-dd" -> o gün ilk kez görülen yeni kart sayısı
     var newHistory: [String: Int] = [:]
-    /// Widget'ta arkası çevrilmiş kart
     var widgetRevealedCardID: UUID? = nil
     var reminderEnabled: Bool = false
     var reminderHour: Int = 20
     var reminderMinute: Int = 0
-
-    // Seviye / ilk açılış
     var onboardingDone: Bool = false
     var level: String? = nil
 
-    // Seri (Duolingo tarzı)
+    // Seri: en az bir ders yapılan günler
     var metDays: [String] = []
     var frozenDays: [String] = []
     var streakFreezes: Int = 0
@@ -265,85 +270,145 @@ struct AppData: Codable {
     var bestStreak: Int = 0
     var lastStreakCheck: String? = nil
     var repairsDone: Int = 0
+    var milestonesClaimed: [Int] = []
 
     // Oyunlaştırma
     var xp: Int = 0
+    var gems: Int = 0
     var dayStats: [String: DayStats] = [:]
     var questDay: String? = nil
     var questIDs: [String] = []
     var claimedQuests: [String] = []
     var badges: [String: Date] = [:]
     var examsPassed: Int = 0
+    var flags: [String] = []
+    var doubleXPUntil: Date? = nil
 
-    // Çalışma ve ses ayarları
-    /// "en" = İngilizce→Türkçe, "tr" = Türkçe→İngilizce, "mix" = karışık
-    var cardDirection: String = "en"
-    /// "flip" = kart çevir, "type" = yazarak
-    var studyStyle: String = "flip"
-    var autoSpeak: Bool = false
+    // Kurs ilerlemesi: ders kimliği -> yıldız (0 = atlandı)
+    var completedLessons: [String: Int] = [:]
+    var selectedCourse: String = "main"
+    var lessonsCompleted: Int = 0
+    var perfectLessons: Int = 0
+    var totalAnswers: Int = 0
+    var correctAnswers: Int = 0
+    var studySeconds: Int = 0
+    var bestQuickScore: Int = 0
+
+    // Profil
+    var name: String = ""
+    var motivation: String? = nil
+    var joinDate: Date = Date()
+    var dailyXPGoal: Int = 20
+
+    // Görünüm ve ayarlar
+    var themeID: String = "night"
+    var ownedThemes: [String] = ["night", "day", "oled"]
+    var accessory: String = "none"
+    var ownedAccessories: [String] = ["none"]
+    var soundEffects: Bool = true
+    var haptics: Bool = true
+    var speakExercises: Bool = true
+    var listenExercises: Bool = true
+    var speakPausedUntil: Date? = nil
+    var autoSpeak: Bool = true
     var slowSpeech: Bool = false
-    /// "en-US" ya da "en-GB"
     var accent: String = "en-US"
 
     // Bakım
     var lastBackup: Date? = nil
     var wordBankVersion: Int = 1
+    var schemaVersion: Int = 1
+    var lastSeenVersion: String = ""
+    var pendingFirstLesson: Bool = false
 
     init(decks: [Deck], cards: [Card]) {
         self.decks = decks
         self.cards = cards
+        self.schemaVersion = AppData.currentSchema
         self.wordBankVersion = AppData.currentWordBankVersion
+        self.joinDate = Date()
     }
 
     enum CodingKeys: String, CodingKey {
-        case decks, cards, dailyGoal, newPerDay, history, newHistory
-        case widgetRevealedCardID, reminderEnabled, reminderHour, reminderMinute
-        case onboardingDone, level
-        case metDays, frozenDays, streakFreezes, freezeAwardedAt, bestStreak, lastStreakCheck, repairsDone
-        case xp, dayStats, questDay, questIDs, claimedQuests, badges, examsPassed
-        case cardDirection, studyStyle, autoSpeak, slowSpeech, accent
-        case lastBackup, wordBankVersion
+        case decks, cards, dailyGoal, newPerDay, history, newHistory, widgetRevealedCardID
+        case reminderEnabled, reminderHour, reminderMinute, onboardingDone, level
+        case metDays, frozenDays, streakFreezes, freezeAwardedAt, bestStreak, lastStreakCheck, repairsDone, milestonesClaimed
+        case xp, gems, dayStats, questDay, questIDs, claimedQuests, badges, examsPassed, flags, doubleXPUntil
+        case completedLessons, selectedCourse, lessonsCompleted, perfectLessons, totalAnswers, correctAnswers
+        case studySeconds, bestQuickScore
+        case name, motivation, joinDate, dailyXPGoal
+        case themeID, ownedThemes, accessory, ownedAccessories, soundEffects, haptics, speakExercises
+        case listenExercises, speakPausedUntil, autoSpeak, slowSpeech, accent
+        case lastBackup, wordBankVersion, schemaVersion, lastSeenVersion, pendingFirstLesson
     }
 
-    // Eski sürümlerin kaydettiği dosyalar da açılabilsin diye her alan isteğe bağlı okunuyor
+    // Her alan isteğe bağlı okunur: eski sürümlerin dosyaları sorunsuz açılır
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        decks = try c.decodeIfPresent([Deck].self, forKey: .decks) ?? []
-        cards = try c.decodeIfPresent([Card].self, forKey: .cards) ?? []
-        dailyGoal = try c.decodeIfPresent(Int.self, forKey: .dailyGoal) ?? 10
-        newPerDay = try c.decodeIfPresent(Int.self, forKey: .newPerDay) ?? 10
-        history = try c.decodeIfPresent([String: Int].self, forKey: .history) ?? [:]
-        newHistory = try c.decodeIfPresent([String: Int].self, forKey: .newHistory) ?? [:]
-        widgetRevealedCardID = try c.decodeIfPresent(UUID.self, forKey: .widgetRevealedCardID)
-        reminderEnabled = try c.decodeIfPresent(Bool.self, forKey: .reminderEnabled) ?? false
-        reminderHour = try c.decodeIfPresent(Int.self, forKey: .reminderHour) ?? 20
-        reminderMinute = try c.decodeIfPresent(Int.self, forKey: .reminderMinute) ?? 0
-        onboardingDone = try c.decodeIfPresent(Bool.self, forKey: .onboardingDone) ?? false
-        level = try c.decodeIfPresent(String.self, forKey: .level)
-        frozenDays = try c.decodeIfPresent([String].self, forKey: .frozenDays) ?? []
-        streakFreezes = try c.decodeIfPresent(Int.self, forKey: .streakFreezes) ?? 0
-        freezeAwardedAt = try c.decodeIfPresent(Int.self, forKey: .freezeAwardedAt) ?? 0
-        bestStreak = try c.decodeIfPresent(Int.self, forKey: .bestStreak) ?? 0
-        lastStreakCheck = try c.decodeIfPresent(String.self, forKey: .lastStreakCheck)
-        repairsDone = try c.decodeIfPresent(Int.self, forKey: .repairsDone) ?? 0
-        xp = try c.decodeIfPresent(Int.self, forKey: .xp) ?? 0
-        dayStats = try c.decodeIfPresent([String: DayStats].self, forKey: .dayStats) ?? [:]
-        questDay = try c.decodeIfPresent(String.self, forKey: .questDay)
-        questIDs = try c.decodeIfPresent([String].self, forKey: .questIDs) ?? []
-        claimedQuests = try c.decodeIfPresent([String].self, forKey: .claimedQuests) ?? []
-        badges = try c.decodeIfPresent([String: Date].self, forKey: .badges) ?? [:]
-        examsPassed = try c.decodeIfPresent(Int.self, forKey: .examsPassed) ?? 0
-        cardDirection = try c.decodeIfPresent(String.self, forKey: .cardDirection) ?? "en"
-        studyStyle = try c.decodeIfPresent(String.self, forKey: .studyStyle) ?? "flip"
-        autoSpeak = try c.decodeIfPresent(Bool.self, forKey: .autoSpeak) ?? false
-        slowSpeech = try c.decodeIfPresent(Bool.self, forKey: .slowSpeech) ?? false
-        accent = try c.decodeIfPresent(String.self, forKey: .accent) ?? "en-US"
-        lastBackup = try c.decodeIfPresent(Date.self, forKey: .lastBackup)
-        wordBankVersion = try c.decodeIfPresent(Int.self, forKey: .wordBankVersion) ?? 1
-        if let met = try c.decodeIfPresent([String].self, forKey: .metDays) {
+        func v<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T {
+            (try? c.decodeIfPresent(T.self, forKey: key)) ?? fallback
+        }
+        decks = v(.decks, [])
+        cards = v(.cards, [])
+        dailyGoal = v(.dailyGoal, 10)
+        newPerDay = v(.newPerDay, 10)
+        history = v(.history, [:])
+        newHistory = v(.newHistory, [:])
+        widgetRevealedCardID = try? c.decodeIfPresent(UUID.self, forKey: .widgetRevealedCardID)
+        reminderEnabled = v(.reminderEnabled, false)
+        reminderHour = v(.reminderHour, 20)
+        reminderMinute = v(.reminderMinute, 0)
+        onboardingDone = v(.onboardingDone, false)
+        level = try? c.decodeIfPresent(String.self, forKey: .level)
+        frozenDays = v(.frozenDays, [])
+        streakFreezes = v(.streakFreezes, 0)
+        freezeAwardedAt = v(.freezeAwardedAt, 0)
+        bestStreak = v(.bestStreak, 0)
+        lastStreakCheck = try? c.decodeIfPresent(String.self, forKey: .lastStreakCheck)
+        repairsDone = v(.repairsDone, 0)
+        milestonesClaimed = v(.milestonesClaimed, [])
+        xp = v(.xp, 0)
+        gems = v(.gems, 0)
+        dayStats = v(.dayStats, [:])
+        questDay = try? c.decodeIfPresent(String.self, forKey: .questDay)
+        questIDs = v(.questIDs, [])
+        claimedQuests = v(.claimedQuests, [])
+        badges = v(.badges, [:])
+        examsPassed = v(.examsPassed, 0)
+        flags = v(.flags, [])
+        doubleXPUntil = try? c.decodeIfPresent(Date.self, forKey: .doubleXPUntil)
+        completedLessons = v(.completedLessons, [:])
+        selectedCourse = v(.selectedCourse, "main")
+        lessonsCompleted = v(.lessonsCompleted, 0)
+        perfectLessons = v(.perfectLessons, 0)
+        totalAnswers = v(.totalAnswers, 0)
+        correctAnswers = v(.correctAnswers, 0)
+        studySeconds = v(.studySeconds, 0)
+        bestQuickScore = v(.bestQuickScore, 0)
+        name = v(.name, "")
+        motivation = try? c.decodeIfPresent(String.self, forKey: .motivation)
+        joinDate = v(.joinDate, Date())
+        dailyXPGoal = v(.dailyXPGoal, 20)
+        themeID = v(.themeID, "night")
+        ownedThemes = v(.ownedThemes, ["night", "day", "oled"])
+        accessory = v(.accessory, "none")
+        ownedAccessories = v(.ownedAccessories, ["none"])
+        soundEffects = v(.soundEffects, true)
+        haptics = v(.haptics, true)
+        speakExercises = v(.speakExercises, true)
+        listenExercises = v(.listenExercises, true)
+        speakPausedUntil = try? c.decodeIfPresent(Date.self, forKey: .speakPausedUntil)
+        autoSpeak = v(.autoSpeak, true)
+        slowSpeech = v(.slowSpeech, false)
+        accent = v(.accent, "en-US")
+        lastBackup = try? c.decodeIfPresent(Date.self, forKey: .lastBackup)
+        wordBankVersion = v(.wordBankVersion, 1)
+        schemaVersion = v(.schemaVersion, 1)
+        lastSeenVersion = v(.lastSeenVersion, "")
+        pendingFirstLesson = v(.pendingFirstLesson, false)
+        if let met = try? c.decodeIfPresent([String].self, forKey: .metDays) {
             metDays = met
         } else {
-            // 1.0 sürümünden geçiş: hedefe ulaşılan eski günleri say
             let goal = max(dailyGoal, 1)
             metDays = history.filter { $0.value >= goal }.map(\.key).sorted()
         }
@@ -362,56 +427,46 @@ extension AppData {
         return f
     }()
 
-    static func dayKey(_ date: Date = Date()) -> String {
-        keyFormatter.string(from: date)
-    }
-
-    static func date(fromKey key: String) -> Date? {
-        keyFormatter.date(from: key)
-    }
-
+    static func dayKey(_ date: Date = Date()) -> String { keyFormatter.string(from: date) }
+    static func date(fromKey key: String) -> Date? { keyFormatter.date(from: key) }
     static func previousDay(_ date: Date) -> Date {
         Calendar.current.date(byAdding: .day, value: -1, to: date) ?? date.addingTimeInterval(-86400)
     }
 
-    // MARK: Kartlar
+    // MARK: Temel sorgular
 
-    func deck(id: UUID) -> Deck? {
-        decks.first { $0.id == id }
+    func deck(id: UUID) -> Deck? { decks.first { $0.id == id } }
+    var customDecks: [Deck] { decks.filter { $0.isCustom } }
+    var todayStats: DayStats { dayStats[Self.dayKey()] ?? DayStats() }
+    var todayXP: Int { todayStats.xp }
+    var goalProgress: Double { min(1, Double(todayXP) / Double(max(dailyXPGoal, 1))) }
+    var goalMet: Bool { todayXP >= dailyXPGoal }
+    var currentLevel: CEFR? { level.flatMap { CEFR(rawValue: $0) } }
+    var seenCards: [Card] { cards.filter { !$0.isNew } }
+    var learnedCount: Int { cards.reduce(0) { $0 + ($1.isNew ? 0 : 1) } }
+    var masteredCount: Int { cards.reduce(0) { $0 + ($1.interval >= 21 ? 1 : 0) } }
+    var accuracy: Double { totalAnswers == 0 ? 0 : Double(correctAnswers) / Double(totalAnswers) }
+    var isDoubleXP: Bool { (doubleXPUntil ?? .distantPast) > Date() }
+    var speakingAllowed: Bool { speakExercises && (speakPausedUntil ?? .distantPast) < Date() }
+    var displayName: String { name.trimmingCharacters(in: .whitespaces) }
+
+    func dueCards(now: Date = Date()) -> [Card] {
+        cards.filter { !$0.isNew && !$0.suspended && $0.due <= now }.sorted { $0.due < $1.due }
     }
 
-    var todayCount: Int { history[Self.dayKey()] ?? 0 }
-    var todayStats: DayStats { dayStats[Self.dayKey()] ?? DayStats() }
+    var dueCount: Int {
+        let now = Date()
+        return cards.reduce(0) { $0 + ((!$1.isNew && !$1.suspended && $1.due <= now) ? 1 : 0) }
+    }
 
-    var currentLevel: CEFR? { level.flatMap { CEFR(rawValue: $0) } }
-
-    /// Şu an çalışılması gereken kartlar: vakti gelen tekrarlar + günlük yeni kart kotası
-    func studyQueue(deckID: UUID? = nil, now: Date = Date()) -> [Card] {
-        let pool = cards.filter { deckID == nil || $0.deckID == deckID }
-        let reviews = pool
-            .filter { !$0.isNew && $0.due <= now }
-            .sorted { $0.due < $1.due }
-        let remainingNew = max(0, newPerDay - (newHistory[Self.dayKey(now)] ?? 0))
-        let news = pool
-            .filter { $0.isNew }
-            .sorted { $0.created < $1.created }
-            .prefix(remainingNew)
-        return reviews + Array(news)
+    var hardCards: [Card] {
+        cards.filter { !$0.isNew && !$0.suspended && ($0.lapses > 0 || $0.wrong > $0.right) }
+            .sorted { ($0.lapses + $0.wrong) > ($1.lapses + $1.wrong) }
     }
 
     var nextReviewDate: Date? {
         let now = Date()
-        return cards.filter { !$0.isNew && $0.due > now }.map(\.due).min()
-    }
-
-    var learnedCount: Int { cards.filter { $0.interval >= 21 }.count }
-    var seenCount: Int { cards.filter { !$0.isNew }.count }
-    var totalReviews: Int { history.values.reduce(0, +) }
-
-    /// En çok unutulan kartlar
-    var hardCards: [Card] {
-        cards.filter { $0.lapses > 0 || ($0.ease < 2.0 && !$0.isNew) }
-            .sorted { ($0.lapses, -$0.ease) > ($1.lapses, -$1.ease) }
+        return cards.filter { !$0.isNew && !$0.suspended && $0.due > now }.map(\.due).min()
     }
 
     func total(_ metric: KeyPath<DayStats, Int>) -> Int {
@@ -420,37 +475,36 @@ extension AppData {
 
     func voice(for card: Card) -> String {
         let lang = deck(id: card.deckID)?.language ?? "en"
-        if lang == "en" { return accent }
-        return Languages.find(lang).voice
+        return lang == "en" ? accent : Languages.find(lang).voice
     }
 
-    /// Karışık modda her kart için sabit ama değişken yön
-    func isReversed(_ card: Card) -> Bool {
-        switch cardDirection {
-        case "tr": return true
-        case "mix":
-            var h: UInt64 = 5381
-            for b in card.id.uuidString.utf8 { h = (h &* 33) &+ UInt64(b) }
-            return (h &+ UInt64(card.reps + card.lapses)) % 2 == 1
-        default: return false
+    /// Son 7 gün (bugün dahil); weeksAgo = 1 bir önceki 7 gün
+    func lastDays(_ count: Int = 7, weeksAgo: Int = 0, now: Date = Date()) -> [(date: Date, xp: Int)] {
+        var result: [(date: Date, xp: Int)] = []
+        for offset in stride(from: count - 1, through: 0, by: -1) {
+            guard let d = Calendar.current.date(byAdding: .day, value: -(offset + weeksAgo * count), to: now) else { continue }
+            result.append((d, dayStats[Self.dayKey(d)]?.xp ?? 0))
         }
+        return result
     }
 
     // MARK: Seri
 
     var todayMet: Bool { metDays.contains(Self.dayKey()) }
 
-    /// Verilen günden geriye doğru kesintisiz seri (dondurulan günler seriyi bozmaz ama saymaz)
+    /// Verilen günden geriye kesintisiz seri (dondurulan günler bozmaz ama saymaz)
     func streakCount(endingAt date: Date) -> Int {
+        let met = Set(metDays)
+        let frozen = Set(frozenDays)
         var day = date
         var count = 0
         var guardCounter = 0
-        while guardCounter < 4000 {
+        while guardCounter < 5000 {
             guardCounter += 1
             let key = Self.dayKey(day)
-            if metDays.contains(key) {
+            if met.contains(key) {
                 count += 1
-            } else if !frozenDays.contains(key) {
+            } else if !frozen.contains(key) {
                 break
             }
             day = Self.previousDay(day)
@@ -463,7 +517,7 @@ extension AppData {
         return todayMet ? streakCount(endingAt: now) : streakCount(endingAt: Self.previousDay(now))
     }
 
-    /// Kaçırılan günlerde, dondurucu varsa seriyi otomatik kurtar
+    /// Kaçırılan günlerde dondurucu varsa seriyi otomatik kurtarır
     mutating func applyStreakFreezes(now: Date = Date()) {
         let cal = Calendar.current
         let today = cal.startOfDay(for: now)
@@ -476,11 +530,10 @@ extension AppData {
         }
         while day <= yesterday {
             let key = Self.dayKey(day)
-            if !metDays.contains(key) && !frozenDays.contains(key) && streakFreezes > 0 {
-                if streakCount(endingAt: Self.previousDay(day)) > 0 {
-                    frozenDays.append(key)
-                    streakFreezes -= 1
-                }
+            if !metDays.contains(key) && !frozenDays.contains(key) && streakFreezes > 0
+                && streakCount(endingAt: Self.previousDay(day)) > 0 {
+                frozenDays.append(key)
+                streakFreezes -= 1
             }
             guard let nextDay = cal.date(byAdding: .day, value: 1, to: day) else { break }
             day = nextDay
@@ -488,7 +541,7 @@ extension AppData {
         lastStreakCheck = Self.dayKey(yesterday)
     }
 
-    /// Dün kaçırıldıysa ve öncesinde en az 2 günlük seri varsa: bugün 2 kat çalışarak kurtarılabilir
+    /// Dün kaçırıldıysa ve öncesinde en az 2 günlük seri varsa: bugün kurtarılabilir
     func repairableDay(now: Date = Date()) -> String? {
         let yesterday = Self.previousDay(now)
         let key = Self.dayKey(yesterday)
@@ -501,9 +554,19 @@ extension AppData {
         streakCount(endingAt: Self.previousDay(Self.previousDay(Date())))
     }
 
-    var repairTarget: Int { max(dailyGoal, 1) * 2 }
+    @discardableResult
+    mutating func repairStreak() -> Int {
+        guard let day = repairableDay() else { return streak }
+        frozenDays.append(day)
+        repairsDone += 1
+        bestStreak = max(bestStreak, streak)
+        return streak
+    }
 
-    /// Son 7 günün durumu (takvim şeridi için)
+    static let milestones = [3, 7, 14, 30, 50, 100, 200, 365]
+
+    var nextMilestone: Int? { Self.milestones.first { $0 > streak } }
+
     func weekStatus(now: Date = Date()) -> [(date: Date, met: Bool, frozen: Bool)] {
         var result: [(date: Date, met: Bool, frozen: Bool)] = []
         for offset in stride(from: 6, through: 0, by: -1) {
@@ -514,225 +577,75 @@ extension AppData {
         return result
     }
 
-    // MARK: Tekrar
-
-    @discardableResult
-    mutating func review(cardID: UUID, grade: Grade, typed: Bool = false, now: Date = Date()) -> ReviewOutcome {
-        var outcome = ReviewOutcome()
-        guard let i = cards.firstIndex(where: { $0.id == cardID }) else { return outcome }
-        let xpBefore = xp
-        let key = Self.dayKey(now)
-        let wasNew = cards[i].isNew
-        let wasHard = cards[i].lapses > 0
-        let repairDay = repairableDay(now: now)
-
-        if wasNew { newHistory[key, default: 0] += 1 }
-        Scheduler.apply(grade, to: &cards[i], now: now)
-        history[key, default: 0] += 1
-        if widgetRevealedCardID == cardID { widgetRevealedCardID = nil }
-
-        var ds = dayStats[key] ?? DayStats()
-        ds.reviews += 1
-        if wasNew { ds.newSeen += 1 }
-        if grade == .again {
-            ds.again += 1
-            ds.combo = 0
-        } else {
-            ds.correct += 1
-            ds.combo += 1
-            ds.bestCombo = max(ds.bestCombo, ds.combo)
-            if wasHard { ds.hardCorrect += 1 }
-            if typed { ds.typed += 1 }
-        }
-        dayStats[key] = ds
-        xp += grade == .again ? 2 : (grade == .hard ? 6 : 10)
-
-        if history[key, default: 0] >= max(dailyGoal, 1) && !metDays.contains(key) {
-            metDays.append(key)
-            xp += 50
-            outcome.goalJustMet = true
-            let s = streakCount(endingAt: now)
-            outcome.streak = s
-            bestStreak = max(bestStreak, s)
-            // Her 7 günde bir seri dondurucu kazan (en fazla 2)
-            if s > 0 && s % 7 == 0 && freezeAwardedAt != s && streakFreezes < 2 {
-                streakFreezes += 1
-                freezeAwardedAt = s
-                outcome.freezeEarned = true
-            }
-        }
-
-        // Seri kurtarma: dün kaçırıldıysa bugün 2 kat hedef
-        if let day = repairDay, history[key, default: 0] >= repairTarget {
-            frozenDays.append(day)
-            repairsDone += 1
-            let s = streakCount(endingAt: now)
-            bestStreak = max(bestStreak, s)
-            outcome.events.append(.streakRepaired(s))
-        }
-
-        outcome.events += afterActivity(xpBefore: xpBefore)
-        return outcome
-    }
-
-    /// Alıştırma modlarından gelen cevaplar (aralıklı tekrar takvimini etkilemez)
-    mutating func recordPractice(_ kind: PracticeKind, correct: Bool) -> [GameEvent] {
-        let xpBefore = xp
-        let key = Self.dayKey()
-        var ds = dayStats[key] ?? DayStats()
-        if correct {
-            switch kind {
-            case .quiz: ds.quiz += 1
-            case .blank: ds.blank += 1
-            case .pron: ds.pron += 1
-            case .exam: break
-            }
-            ds.combo += 1
-            ds.bestCombo = max(ds.bestCombo, ds.combo)
-            xp += 5
-        } else {
-            ds.combo = 0
-            xp += 1
-        }
-        dayStats[key] = ds
-        return afterActivity(xpBefore: xpBefore)
-    }
-
-    // MARK: Görev, rozet, seviye kontrolü
+    // MARK: Görevler, rozetler, seviye
 
     mutating func ensureQuests(now: Date = Date()) {
         let today = Self.dayKey(now)
         guard questDay != today else { return }
         questDay = today
-        var pool = Quests.pool(goal: dailyGoal).map(\.id).filter { $0 != "reviews" }
-        if !cards.contains(where: { $0.lapses > 0 }) { pool.removeAll { $0 == "hard" } }
-        if !cards.contains(where: { $0.isNew }) { pool.removeAll { $0 == "new" } }
+        var pool = Quests.pool(goalXP: dailyXPGoal).map(\.id).filter { $0 != "xp" }
+        if !speakExercises { pool.removeAll { $0 == "pron" } }
+        if !listenExercises { pool.removeAll { $0 == "listen" } }
+        if learnedCount < 10 { pool.removeAll { $0 == "reviews" || $0 == "quiz" } }
         var rng = SeededRandom(seed: today)
-        questIDs = ["reviews"] + Array(pool.shuffled(using: &rng).prefix(2))
+        questIDs = ["xp"] + Array(pool.shuffled(using: &rng).prefix(2))
     }
 
-    func questProgress(_ def: QuestDef) -> Int {
-        min(todayStats[keyPath: def.metric], def.target)
-    }
+    func questProgress(_ def: QuestDef) -> Int { min(todayStats[keyPath: def.metric], def.target) }
+    func isQuestClaimed(_ id: String) -> Bool { claimedQuests.contains("\(questDay ?? "")|\(id)") }
 
-    func isQuestClaimed(_ id: String) -> Bool {
-        claimedQuests.contains("\(questDay ?? "")|\(id)")
-    }
-
+    /// Görev, seviye ve rozet kontrolleri; kazanılanları olay olarak döndürür
     mutating func afterActivity(xpBefore: Int) -> [GameEvent] {
         var events: [GameEvent] = []
         ensureQuests()
         let day = questDay ?? Self.dayKey()
         let stats = todayStats
-        let defs = Quests.pool(goal: dailyGoal)
+        let defs = Quests.pool(goalXP: dailyXPGoal)
         for id in questIDs {
             let claimKey = "\(day)|\(id)"
             guard !claimedQuests.contains(claimKey), let def = defs.first(where: { $0.id == id }) else { continue }
             if stats[keyPath: def.metric] >= def.target {
                 claimedQuests.append(claimKey)
-                xp += Quests.reward
-                events.append(.questDone(def.title, Quests.reward))
+                gems += Quests.gemReward
+                xp += Quests.xpReward
+                events.append(.questDone(def.title, Quests.gemReward))
             }
         }
         let allKey = "\(day)|all"
         if !questIDs.isEmpty, !claimedQuests.contains(allKey),
            questIDs.allSatisfy({ claimedQuests.contains("\(day)|\($0)") }) {
             claimedQuests.append(allKey)
-            xp += Quests.bonus
-            events.append(.allQuestsDone(Quests.bonus))
+            gems += Quests.chestReward
+            events.append(.allQuestsDone(Quests.chestReward))
         }
         let before = XPLevel.level(for: xpBefore)
         let after = XPLevel.level(for: xp)
-        if after > before { events.append(.levelUp(after)) }
+        if after > before {
+            gems += 20
+            events.append(.levelUp(after))
+        }
         for badge in Badges.all where badges[badge.id] == nil && badge.check(self) {
             badges[badge.id] = Date()
+            gems += 15
             events.append(.badge("\(badge.emoji) \(badge.title)"))
         }
         return events
     }
 
-    // MARK: Seviye sınavı
+    // MARK: Widget'tan hızlı tekrar
 
-    func levelProgress(_ level: CEFR) -> (done: Int, total: Int) {
-        guard let deck = decks.first(where: { $0.level == level.rawValue }) else { return (0, 0) }
-        let deckCards = cards.filter { $0.deckID == deck.id }
-        let done = deckCards.filter { $0.reps >= 2 || $0.interval >= 7 }.count
-        return (done, deckCards.count)
-    }
-
-    var examReady: Bool {
-        guard let current = currentLevel, current.next != nil else { return false }
-        let p = levelProgress(current)
-        return p.total > 0 && Double(p.done) / Double(p.total) >= 0.6
-    }
-
-    mutating func passLevelExam() -> [GameEvent] {
-        let xpBefore = xp
-        guard let current = currentLevel, let next = current.next else { return [] }
-        level = next.rawValue
-        addLevelDeck(next)
-        if let after = next.next { addLevelDeck(after) }
-        examsPassed += 1
-        xp += 200
-        return afterActivity(xpBefore: xpBefore)
-    }
-
-    // MARK: Hazır desteler
-
-    @discardableResult
-    private mutating func appendWords(_ words: [WordBank.Word], to deckID: UUID) -> Int {
-        let existing = Set(cards.map { $0.front.lowercased() })
-        let base = Date()
-        var added = 0
-        var seen = Set<String>()
-        for (i, w) in words.enumerated() {
-            let k = w.0.lowercased()
-            if existing.contains(k) || seen.contains(k) { continue }
-            seen.insert(k)
-            cards.append(Card(front: w.0, back: w.1, example: w.2, deckID: deckID,
-                              created: base.addingTimeInterval(Double(i))))
-            added += 1
-        }
-        return added
-    }
-
-    /// Hazır seviye destesini ekler; zaten olan kelimeleri tekrar eklemez
-    @discardableResult
-    mutating func addLevelDeck(_ level: CEFR) -> Int {
-        if decks.contains(where: { $0.level == level.rawValue }) { return 0 }
-        let deck = Deck(name: level.deckName, language: "en", level: level.rawValue)
-        decks.append(deck)
-        return appendWords(WordBank.words(for: level), to: deck.id)
-    }
-
-    @discardableResult
-    mutating func addTopicDeck(_ topic: Topic) -> Int {
-        if decks.contains(where: { $0.topic == topic.rawValue }) { return 0 }
-        let deck = Deck(name: topic.deckName, language: "en", topic: topic.rawValue)
-        decks.append(deck)
-        return appendWords(WordBank.words(for: topic), to: deck.id)
-    }
-
-    /// Yeni sürümde eklenen kelimeleri mevcut hazır destelere ekler
-    mutating func syncWordBank() {
-        guard wordBankVersion < Self.currentWordBankVersion else { return }
-        for deck in decks {
-            if let l = deck.level.flatMap({ CEFR(rawValue: $0) }) {
-                appendWords(WordBank.words(for: l), to: deck.id)
-            } else if let t = deck.topic.flatMap({ Topic(rawValue: $0) }) {
-                appendWords(WordBank.words(for: t), to: deck.id)
-            }
-        }
-        wordBankVersion = Self.currentWordBankVersion
-    }
-
-    mutating func completeOnboarding(level: CEFR, goal: Int) {
-        self.level = level.rawValue
-        dailyGoal = goal
-        newPerDay = max(3, goal / 2)
-        addLevelDeck(level)
-        if let next = level.next { addLevelDeck(next) }
-        onboardingDone = true
+    mutating func widgetReview(cardID: UUID, grade: Grade, now: Date = Date()) {
+        guard let i = cards.firstIndex(where: { $0.id == cardID }) else { return }
+        Scheduler.apply(grade, to: &cards[i], now: now)
+        if grade == .again { cards[i].wrong += 1 } else { cards[i].right += 1 }
+        let key = Self.dayKey(now)
+        history[key, default: 0] += 1
+        var ds = dayStats[key] ?? DayStats()
+        ds.reviews += 1
+        ds.xp += 2
+        dayStats[key] = ds
+        xp += 2
+        if widgetRevealedCardID == cardID { widgetRevealedCardID = nil }
     }
 }
 
