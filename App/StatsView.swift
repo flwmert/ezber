@@ -1,432 +1,304 @@
 import SwiftUI
 import Charts
-import UIKit
-import UniformTypeIdentifiers
 
-/// Yedek dosyası (JSON)
-struct BackupDocument: FileDocument {
-    static var readableContentTypes: [UTType] { [.json] }
-    var data: Data
+// MARK: - Profil sekmesi
 
-    init(data: Data) { self.data = data }
-
-    init(configuration: ReadConfiguration) throws {
-        data = configuration.file.regularFileContents ?? Data()
-    }
-
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
-    }
-}
-
-/// Profil sekmesi: XP, rozetler, istatistikler ve ayarlar
-struct StatsView: View {
+struct ProfileView: View {
     @EnvironmentObject var model: AppModel
-    @State private var reminderDenied = false
-    @State private var versionTaps = 0
-    @State private var showDiagnostics = false
-    @State private var exporting = false
-    @State private var exportDoc: BackupDocument? = nil
-    @State private var importing = false
-    @State private var pendingRestore: Data? = nil
-    @State private var restoreMessage: String? = nil
-    @State private var selectedBadge: BadgeDef? = nil
+    @Environment(\.theme) private var theme
+    @State private var openedBadge: BadgeDef? = nil
+    @State private var showSettings = false
+    @State private var showShop = false
 
-    private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
-    }
-
-    private struct DayCount: Identifiable {
-        let id: String
-        let label: String
-        let count: Int
-    }
-
-    private var last7: [DayCount] {
-        let cal = Calendar.current
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "tr_TR")
-        f.dateFormat = "EEE"
-        var result: [DayCount] = []
-        for offset in stride(from: 6, through: 0, by: -1) {
-            guard let d = cal.date(byAdding: .day, value: -offset, to: Date()) else { continue }
-            let key = AppData.dayKey(d)
-            result.append(DayCount(id: key, label: f.string(from: d), count: model.data.history[key] ?? 0))
-        }
-        return result
+    struct DayXP: Identifiable {
+        let date: Date
+        let xp: Int
+        var id: Date { date }
     }
 
     var body: some View {
+        let data = model.data
         NavigationStack {
-            List {
-                Section { xpHeader }
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-
-                Section { tiles }
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-
-                Section {
-                    badgesGrid
-                } header: {
-                    Text("Rozetler (\(model.data.badges.count)/\(Badges.all.count))")
+            ScrollView {
+                VStack(spacing: 16) {
+                    header(data)
+                    statsGrid(data)
+                    weekChart(data)
+                    levelsCard(data)
+                    badgesCard(data)
+                    shopLink
                 }
-
-                Section("Son 7 gün") {
-                    Chart(last7) { day in
-                        BarMark(x: .value("Gün", day.label), y: .value("Kart", day.count))
-                            .foregroundStyle(Theme.accent.gradient)
-                            .cornerRadius(6)
+                .padding(16)
+                .padding(.bottom, 20)
+            }
+            .scrollIndicators(.hidden)
+            .background(theme.background.ignoresSafeArea())
+            .navigationTitle(data.displayName.isEmpty ? "Profil" : data.displayName)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showSettings = true } label: {
+                        Image(systemName: "gearshape.fill")
                     }
-                    .frame(height: 150)
-                    .padding(.vertical, 8)
+                    .accessibilityLabel("Ayarlar")
                 }
+            }
+            .navigationDestination(isPresented: $showSettings) { SettingsView() }
+            .navigationDestination(isPresented: $showShop) { ShopView() }
+            .alert(item: $openedBadge) { badge in
+                Alert(title: Text(badge.emoji + " " + badge.title),
+                      message: Text(badgeMessage(badge, earned: data.badges[badge.id])),
+                      dismissButton: .default(Text("Tamam")))
+            }
+        }
+    }
 
-                levelSection
-                goalsSection
-                soundSection
-                reminderSection
-                backupSection
+    private func badgeMessage(_ badge: BadgeDef, earned: Date?) -> String {
+        guard let earned else { return badge.detail + "\n\nHenüz kazanılmadı." }
+        return badge.detail + "\n\nKazanıldı: " + earned.formatted(date: .long, time: .omitted)
+    }
 
-                if showDiagnostics { diagnosticsSection }
+    // MARK: Üst kart
 
-                // Gizli geliştirici menüsü: sürüm yazısına 5 kez dokun
-                Text("Ezber \(appVersion)")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        versionTaps += 1
-                        if versionTaps >= 5 {
-                            versionTaps = 0
-                            withAnimation { showDiagnostics.toggle() }
+    private func header(_ data: AppData) -> some View {
+        let lvl = XPLevel.progress(data.xp)
+        return VStack(spacing: 12) {
+            HStack(spacing: 16) {
+                MascotView(mood: .happy, accessory: model.accessory, size: 86)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(data.displayName.isEmpty ? "Ezberci" : data.displayName)
+                        .font(.rounded(.title2, .heavy))
+                        .foregroundStyle(theme.text)
+                    Text("Katılım: \(data.joinDate.formatted(.dateTime.month(.wide).year().locale(Locale(identifier: "tr_TR"))))")
+                        .font(.rounded(.caption, .semibold))
+                        .foregroundStyle(theme.textMuted)
+                    HStack(spacing: 6) {
+                        if let level = data.currentLevel {
+                            Pill(text: "\(level.emoji) \(level.rawValue)", color: theme.success)
                         }
+                        Pill(text: "⭐ Seviye \(lvl.level)", color: theme.gold)
                     }
-                    .listRowBackground(Color.clear)
-            }
-            .scrollContentBackground(.hidden)
-            .background(Theme.background.ignoresSafeArea())
-            .navigationTitle("Profil")
-            .fileExporter(isPresented: $exporting, document: exportDoc, contentType: .json,
-                          defaultFilename: "Ezber-Yedek-\(AppData.dayKey())") { result in
-                if case .success = result {
-                    model.markBackedUp()
-                    restoreMessage = "Yedek kaydedildi ✓"
                 }
+                Spacer(minLength: 0)
             }
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
-                guard case .success(let url) = result else { return }
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                if let raw = try? Data(contentsOf: url) {
-                    pendingRestore = raw
-                } else {
-                    restoreMessage = "Dosya okunamadı."
-                }
-            }
-            .alert("Yedek geri yüklensin mi?",
-                   isPresented: Binding(get: { pendingRestore != nil }, set: { if !$0 { pendingRestore = nil } })) {
-                Button("Geri yükle", role: .destructive) {
-                    if let raw = pendingRestore {
-                        restoreMessage = model.restore(from: raw)
-                            ? "Yedek geri yüklendi ✓"
-                            : "Bu dosya bir Ezber yedeği değil."
-                    }
-                    pendingRestore = nil
-                }
-                Button("Vazgeç", role: .cancel) { pendingRestore = nil }
-            } message: {
-                Text("Telefondaki mevcut kartların ve ilerlemen yedekteki verilerle değiştirilecek.")
-            }
-            .alert(restoreMessage ?? "",
-                   isPresented: Binding(get: { restoreMessage != nil }, set: { if !$0 { restoreMessage = nil } })) {
-                Button("Tamam") {}
-            }
-            .sheet(item: Binding(get: { selectedBadge.map { BadgeBox(def: $0) } },
-                                 set: { selectedBadge = $0?.def })) { box in
-                badgeDetail(box.def)
-                    .presentationDetents([.height(260)])
-            }
-        }
-    }
-
-    // MARK: XP
-
-    private var xpHeader: some View {
-        let p = XPLevel.progress(model.data.xp)
-        return HStack(spacing: 16) {
-            ZStack {
-                Circle()
-                    .stroke(Color.white.opacity(0.1), lineWidth: 8)
-                Circle()
-                    .trim(from: 0, to: CGFloat(p.current) / CGFloat(max(p.needed, 1)))
-                    .stroke(Theme.accent, style: StrokeStyle(lineWidth: 8, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                VStack(spacing: 0) {
-                    Text("\(p.level)")
-                        .font(.title.bold())
-                        .foregroundStyle(.white)
-                    Text("SEVİYE")
-                        .font(.system(size: 9, weight: .heavy))
-                        .foregroundStyle(.white.opacity(0.6))
-                }
-            }
-            .frame(width: 84, height: 84)
             VStack(alignment: .leading, spacing: 6) {
-                Text("\(model.data.xp) XP")
-                    .font(.title2.bold())
-                    .foregroundStyle(.white)
-                Text("Sonraki seviyeye \(p.needed - p.current) XP")
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.7))
-                Text("Bugün: \(model.data.todayStats.correct) doğru · en uzun zincir \(model.data.todayStats.bestCombo)")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.5))
+                ProgressBar(value: Double(lvl.current) / Double(max(lvl.needed, 1)), color: theme.gold, track: theme.locked, height: 12)
+                Text("Seviye \(lvl.level + 1) için \(lvl.needed - lvl.current) XP kaldı")
+                    .font(.rounded(.caption, .semibold))
+                    .foregroundStyle(theme.textMuted)
             }
-            Spacer(minLength: 0)
         }
-        .padding(16)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .card(padding: 16)
     }
 
-    private var tiles: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 12) {
-                StatTile(title: "Seri", value: "\(model.data.streak) gün", icon: "flame.fill", color: .orange)
-                StatTile(title: "En uzun seri", value: "\(max(model.data.bestStreak, model.data.streak)) gün",
-                         icon: "trophy.fill", color: .yellow)
+    // MARK: İstatistikler
+
+    private func statsGrid(_ data: AppData) -> some View {
+        let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+        return LazyVGrid(columns: columns, spacing: 10) {
+            StatTile(emoji: "🔥", value: "\(data.streak)", label: "Günlük seri", color: theme.flame)
+            StatTile(emoji: "⚡", value: "\(data.xp)", label: "Toplam XP", color: theme.gold)
+            StatTile(emoji: "🧠", value: "\(data.learnedCount)", label: "Öğrenilen kelime", color: theme.info)
+            StatTile(emoji: "🎓", value: "\(data.masteredCount)", label: "Usta kelime", color: theme.success)
+            StatTile(emoji: "🎯", value: data.totalAnswers == 0 ? "–" : "%\(Int((data.accuracy * 100).rounded()))",
+                     label: "Doğruluk", color: theme.accent)
+            StatTile(emoji: "⏱️", value: studyTime(data.studySeconds), label: "Çalışma süresi", color: theme.gem)
+            StatTile(emoji: "📚", value: "\(data.lessonsCompleted)", label: "Bitirilen ders", color: theme.info)
+            StatTile(emoji: "🏆", value: "\(data.bestStreak)", label: "En uzun seri", color: theme.flame)
+        }
+    }
+
+    private func studyTime(_ seconds: Int) -> String {
+        let minutes = seconds / 60
+        if minutes < 60 { return "\(minutes) dk" }
+        return "\(minutes / 60) sa \(minutes % 60) dk"
+    }
+
+    // MARK: Haftalık grafik
+
+    private func weekChart(_ data: AppData) -> some View {
+        let days = data.lastDays(7).map { DayXP(date: $0.date, xp: $0.xp) }
+        let thisWeek = days.reduce(0) { $0 + $1.xp }
+        let lastWeek = data.lastDays(7, weeksAgo: 1).reduce(0) { $0 + $1.xp }
+        let diff = thisWeek - lastWeek
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Son 7 gün")
+                    .font(.rounded(.title3, .heavy))
+                    .foregroundStyle(theme.text)
+                Spacer()
+                Text("\(thisWeek) XP")
+                    .font(.rounded(.headline, .heavy))
+                    .foregroundStyle(theme.gold)
             }
-            HStack(spacing: 12) {
-                StatTile(title: "Seri dondurucu", value: "\(model.data.streakFreezes)/2", icon: "snowflake", color: .cyan)
-                StatTile(title: "Bugün", value: "\(model.data.todayCount)/\(model.data.dailyGoal)",
-                         icon: "checkmark.circle.fill", color: .green)
+            Chart {
+                ForEach(days) { day in
+                    BarMark(x: .value("Gün", day.date, unit: .day),
+                            y: .value("XP", day.xp))
+                        .foregroundStyle(Calendar.current.isDateInToday(day.date) ? theme.accent : theme.accent.opacity(0.55))
+                        .cornerRadius(6)
+                }
+                RuleMark(y: .value("Hedef", data.dailyXPGoal))
+                    .foregroundStyle(theme.success.opacity(0.7))
+                    .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
             }
-            HStack(spacing: 12) {
-                StatTile(title: "Çalışılan kelime", value: "\(model.data.seenCount)",
-                         icon: "rectangle.stack.fill", color: Theme.accent)
-                StatTile(title: "Öğrenildi (3+ hafta)", value: "\(model.data.learnedCount)",
-                         icon: "graduationcap.fill", color: .blue)
+            .chartXAxis {
+                AxisMarks(values: .stride(by: .day)) { _ in
+                    AxisValueLabel(format: .dateTime.weekday(.narrow).locale(Locale(identifier: "tr_TR")))
+                        .foregroundStyle(theme.textMuted)
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .leading) { _ in
+                    AxisGridLine().foregroundStyle(theme.locked)
+                    AxisValueLabel().foregroundStyle(theme.textMuted)
+                }
+            }
+            .frame(height: 170)
+            if lastWeek > 0 || thisWeek > 0 {
+                Text(diff >= 0 ? "Geçen haftadan \(diff) XP fazla 📈" : "Geçen haftanın \(-diff) XP gerisindesin. Yetiş! 💪")
+                    .font(.rounded(.caption, .semibold))
+                    .foregroundStyle(diff >= 0 ? theme.success : theme.textMuted)
             }
         }
+        .card(padding: 16)
+    }
+
+    // MARK: Seviyeler
+
+    private func levelsCard(_ data: AppData) -> some View {
+        let main = Catalog.main
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("İngilizce seviyelerin")
+                .font(.rounded(.title3, .heavy))
+                .foregroundStyle(theme.text)
+            ForEach(CEFR.allCases) { level in
+                let lessons = main.units.filter { $0.level == level }.flatMap(\.lessons)
+                let done = lessons.filter { data.completedLessons[$0.id] != nil }.count
+                let progress = lessons.isEmpty ? 0 : Double(done) / Double(lessons.count)
+                HStack(spacing: 10) {
+                    Text(level.emoji).font(.system(size: 20)).frame(width: 28)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("\(level.rawValue) · \(level.title)")
+                                .font(.rounded(.subheadline, .heavy))
+                                .foregroundStyle(theme.text)
+                            Spacer()
+                            Text(verbatim: progress >= 1 ? "✅" : "%\(Int((progress * 100).rounded()))")
+                                .font(.rounded(.caption, .heavy))
+                                .foregroundStyle(progress >= 1 ? theme.success : theme.textMuted)
+                        }
+                        ProgressBar(value: progress, color: progress >= 1 ? theme.success : theme.info, track: theme.locked, height: 8)
+                    }
+                }
+            }
+        }
+        .card(padding: 16)
     }
 
     // MARK: Rozetler
 
-    struct BadgeBox: Identifiable {
-        let def: BadgeDef
-        var id: String { def.id }
-    }
-
-    private var badgesGrid: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 12) {
-            ForEach(Badges.all, id: \.id) { badge in
-                let unlocked = model.data.badges[badge.id] != nil
-                VStack(spacing: 4) {
-                    Text(badge.emoji)
-                        .font(.system(size: 30))
-                        .grayscale(unlocked ? 0 : 1)
-                        .opacity(unlocked ? 1 : 0.3)
-                    Text(badge.title)
-                        .font(.system(size: 10, weight: .semibold))
-                        .lineLimit(2)
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(unlocked ? Color.white : Color.white.opacity(0.4))
-                }
-                .frame(maxWidth: .infinity, minHeight: 64)
-                .contentShape(Rectangle())
-                .onTapGesture { selectedBadge = badge }
-            }
-        }
-        .padding(.vertical, 6)
-    }
-
-    private func badgeDetail(_ badge: BadgeDef) -> some View {
-        let date = model.data.badges[badge.id]
-        return VStack(spacing: 10) {
-            Text(badge.emoji)
-                .font(.system(size: 64))
-                .grayscale(date == nil ? 1 : 0)
-            Text(badge.title).font(.title2.bold())
-            Text(badge.detail).foregroundStyle(.secondary)
-            if let date {
-                Text("Kazanıldı: \(date.formatted(date: .long, time: .omitted))")
-                    .font(.footnote)
-                    .foregroundStyle(Color.green)
-            } else {
-                Text("Henüz kazanılmadı")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .multilineTextAlignment(.center)
-        .padding()
-    }
-
-    // MARK: Ayarlar
-
-    private var levelSection: some View {
-        Section {
+    private func badgesCard(_ data: AppData) -> some View {
+        let earned = Badges.all.filter { data.badges[$0.id] != nil }.count
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 4)
+        return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("İngilizce seviyem")
+                Text("Rozetler")
+                    .font(.rounded(.title3, .heavy))
+                    .foregroundStyle(theme.text)
                 Spacer()
-                Text(model.data.currentLevel.map { "\($0.emoji) \($0.deckName)" } ?? "Seçilmedi")
-                    .foregroundStyle(.secondary)
+                Text("\(earned)/\(Badges.all.count)")
+                    .font(.rounded(.subheadline, .heavy))
+                    .foregroundStyle(theme.gold)
             }
-            Button("Seviye testini tekrar yap") {
-                model.restartOnboarding()
-            }
-        } header: {
-            Text("Seviye")
-        } footer: {
-            Text("Seri dondurucu: hedefini 7 gün üst üste tamamladıkça 1 tane kazanırsın (en fazla 2). Bir gün kaçırırsan otomatik kullanılır. Dondurucun yoksa ertesi gün 2 kat çalışarak serini kurtarabilirsin.")
-        }
-    }
-
-    private var goalsSection: some View {
-        Section("Hedefler") {
-            Stepper("Günlük hedef: \(model.data.dailyGoal) kart",
-                    value: Binding(get: { model.data.dailyGoal },
-                                   set: { v in model.update { $0.dailyGoal = v }; model.refreshReminders() }),
-                    in: 5...300, step: 5)
-            Stepper("Günde yeni kelime: \(model.data.newPerDay)",
-                    value: Binding(get: { model.data.newPerDay },
-                                   set: { v in model.update { $0.newPerDay = v } }),
-                    in: 0...100)
-        }
-    }
-
-    private var soundSection: some View {
-        Section {
-            Toggle("Kelimeyi otomatik oku", isOn: Binding(
-                get: { model.data.autoSpeak },
-                set: { v in model.update { $0.autoSpeak = v } }))
-            Toggle("Yavaş okuma", isOn: Binding(
-                get: { model.data.slowSpeech },
-                set: { v in model.update { $0.slowSpeech = v } }))
-            Picker("İngilizce aksan", selection: Binding(
-                get: { model.data.accent },
-                set: { v in model.update { $0.accent = v } })) {
-                Text("🇺🇸 Amerikan").tag("en-US")
-                Text("🇬🇧 İngiliz").tag("en-GB")
-            }
-            Button {
-                Speaker.shared.speak("Hello! This is how I sound.", language: model.data.accent, slow: model.data.slowSpeech)
-            } label: {
-                Label("Sesi dene", systemImage: "speaker.wave.2.fill")
-            }
-        } header: {
-            Text("Ses")
-        } footer: {
-            Text("Daha doğal sesler için: iPhone Ayarlar → Erişilebilirlik → Seslendirilen İçerik → Sesler → İngilizce'den 'Gelişmiş' ses indirebilirsin.")
-        }
-    }
-
-    private var reminderSection: some View {
-        Section {
-            Toggle("Akıllı hatırlatma", isOn: Binding(
-                get: { model.data.reminderEnabled },
-                set: { on in
-                    Task {
-                        let ok = await model.setReminder(enabled: on)
-                        if on && !ok { reminderDenied = true }
+            LazyVGrid(columns: columns, spacing: 12) {
+                ForEach(Badges.all) { badge in
+                    let has = data.badges[badge.id] != nil
+                    Button { openedBadge = badge } label: {
+                        VStack(spacing: 4) {
+                            Text(badge.emoji)
+                                .font(.system(size: 30))
+                                .frame(width: 58, height: 58)
+                                .background(Circle().fill(has ? theme.gold.opacity(0.2) : theme.locked))
+                                .overlay(Circle().stroke(has ? theme.gold : Color.clear, lineWidth: 2))
+                                .grayscale(has ? 0 : 1)
+                                .opacity(has ? 1 : 0.45)
+                            Text(badge.title)
+                                .font(.rounded(.caption2, .bold))
+                                .foregroundStyle(has ? theme.text : theme.textMuted)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.center)
+                                .minimumScaleFactor(0.8)
+                        }
                     }
-                }))
-            if model.data.reminderEnabled {
-                DatePicker("Saat", selection: reminderTime, displayedComponents: .hourAndMinute)
-            }
-        } header: {
-            Text("Hatırlatma")
-        } footer: {
-            Text(reminderDenied
-                 ? "Bildirim izni verilmedi. Ayarlar → Ezber → Bildirimler'den açabilirsin."
-                 : "Bildirim sadece o gün hedefini tamamlamadıysan gelir. Hedefi bitirdiysen rahatsız etmez.")
-        }
-    }
-
-    private var reminderTime: Binding<Date> {
-        Binding(
-            get: {
-                Calendar.current.date(from: DateComponents(hour: model.data.reminderHour,
-                                                           minute: model.data.reminderMinute)) ?? Date()
-            },
-            set: { date in
-                let c = Calendar.current.dateComponents([.hour, .minute], from: date)
-                model.update {
-                    $0.reminderHour = c.hour ?? 20
-                    $0.reminderMinute = c.minute ?? 0
+                    .buttonStyle(.plain)
                 }
-                model.refreshReminders()
-            })
+            }
+        }
+        .card(padding: 16)
     }
 
-    private var backupSection: some View {
-        Section {
-            Button {
-                if let raw = model.backupData() {
-                    exportDoc = BackupDocument(data: raw)
-                    exporting = true
+    private var shopLink: some View {
+        Button { showShop = true } label: {
+            HStack(spacing: 12) {
+                Text("🛍️").font(.system(size: 28))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Mağaza")
+                        .font(.rounded(.headline, .heavy))
+                        .foregroundStyle(theme.text)
+                    Text("Temalar, Kıvı'ya aksesuar, seri dondurucu")
+                        .font(.rounded(.caption, .semibold))
+                        .foregroundStyle(theme.textMuted)
                 }
-            } label: {
-                Label("Yedeği Dosyalar'a kaydet", systemImage: "square.and.arrow.up")
+                Spacer()
+                StatPill(icon: "💎", value: "\(model.data.gems)", color: theme.gem)
             }
-            Button {
-                importing = true
-            } label: {
-                Label("Yedekten geri yükle", systemImage: "square.and.arrow.down")
-            }
-        } header: {
-            Text("Yedekleme")
-        } footer: {
-            if let last = model.data.lastBackup {
-                Text("Son yedek: \(last.formatted(.relative(presentation: .named))). Yedeği iCloud Drive'a kaydedersen uygulamayı silsen bile kartların kaybolmaz.")
-            } else {
-                Text("Henüz yedek almadın. Uygulamayı yeniden kurman gerekirse kartların ve serin kaybolmasın diye ara sıra yedek al (iCloud Drive önerilir).")
-            }
+            .card(padding: 14)
         }
+        .buttonStyle(.plain)
     }
+}
 
-    private var diagnosticsSection: some View {
-        Section("Geliştirici") {
-            Label(Store.isShared ? "Widget bağlantısı çalışıyor" : "Widget veri paylaşımı kapalı",
-                  systemImage: Store.isShared ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(Store.isShared ? Color.green : Color.orange)
-            Text(Store.diagnosticsText)
-                .font(.caption2.monospaced())
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
-            Button {
-                UIPasteboard.general.string = Store.diagnosticsText
-            } label: {
-                Label("Raporu kopyala", systemImage: "doc.on.doc")
-            }
-        }
+struct Pill: View {
+    let text: String
+    let color: Color
+
+    var body: some View {
+        Text(text)
+            .font(.rounded(.caption, .heavy))
+            .foregroundStyle(color)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(color.opacity(0.16)))
     }
 }
 
 struct StatTile: View {
-    let title: String
+    @Environment(\.theme) private var theme
+    let emoji: String
     let value: String
-    let icon: String
+    let label: String
     let color: Color
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Image(systemName: icon)
-                .font(.title3)
-                .foregroundStyle(color)
-            Text(value)
-                .font(.title2.bold())
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.6))
+        HStack(spacing: 10) {
+            Text(emoji).font(.system(size: 26))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(value)
+                    .font(.rounded(.title3, .heavy))
+                    .foregroundStyle(theme.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Text(label)
+                    .font(.rounded(.caption, .semibold))
+                    .foregroundStyle(theme.textMuted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .card(padding: 12)
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 4, height: 28).padding(.leading, 1)
+        }
     }
 }

@@ -1,206 +1,418 @@
 import SwiftUI
-import UIKit
+import UniformTypeIdentifiers
 
 // MARK: - İlk açılış
 
 struct OnboardingView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.theme) private var theme
 
-    enum Step: Equatable {
-        case welcome, choose, test
-        case result(CEFR)
-        case goal(CEFR)
+    enum Step: Int, CaseIterable {
+        case welcome, name, motivation, goal, level, pickLevel, placement, result, reminder, ready
     }
 
-    struct GoalOption: Identifiable {
-        let cards: Int
+    struct Choice: Identifiable {
+        let id: String
+        let emoji: String
         let title: String
-        let time: String
-        var id: Int { cards }
+        let detail: String
     }
 
-    private let goals: [GoalOption] = [
-        GoalOption(cards: 5, title: "Rahat", time: "günde ~2 dk"),
-        GoalOption(cards: 10, title: "Normal", time: "günde ~5 dk"),
-        GoalOption(cards: 20, title: "Ciddi", time: "günde ~10 dk"),
-        GoalOption(cards: 30, title: "Çılgın", time: "günde ~15 dk"),
+    private static let motivations: [Choice] = [
+        Choice(id: "travel", emoji: "✈️", title: "Seyahat", detail: "Yurt dışında rahat anlaşmak"),
+        Choice(id: "career", emoji: "💼", title: "Kariyer", detail: "İş ve mülakatlar için"),
+        Choice(id: "series", emoji: "🎬", title: "Dizi ve film", detail: "Altyazısız izlemek"),
+        Choice(id: "games", emoji: "🎮", title: "Oyunlar", detail: "Oyunlarda ve sohbette"),
+        Choice(id: "school", emoji: "🎓", title: "Okul ve sınav", detail: "YDS, IELTS, okul dersleri"),
+        Choice(id: "self", emoji: "🧠", title: "Kendimi geliştirmek", detail: "Beynimi zinde tutmak"),
+    ]
+
+    private static let goals: [(xp: Int, title: String, detail: String)] = [
+        (10, "Rahat", "Günde ~3 dakika"),
+        (20, "Normal", "Günde ~7 dakika"),
+        (30, "Ciddi", "Günde ~10 dakika"),
+        (50, "Yoğun", "Günde ~15 dakika"),
     ]
 
     @State private var step: Step = .welcome
-    @State private var goal = 10
+    @State private var forward = true
+    @State private var name = ""
+    @State private var motivation: String? = nil
+    @State private var goal = 20
+    @State private var level: CEFR = .a1
+    @State private var reminderTime = Calendar.current.date(bySettingHour: 20, minute: 0, second: 0, of: Date()) ?? Date()
+    @State private var importing = false
+    @State private var restoreFailed = false
+    @FocusState var nameFocused: Bool
 
     var body: some View {
-        ZStack {
-            Theme.background.ignoresSafeArea()
-            Group {
-                switch step {
-                case .welcome:
-                    welcome
-                case .choose:
-                    chooseLevel
-                case .test:
-                    PlacementTestView { level in go(.result(level)) }
-                case .result(let level):
-                    result(level)
-                case .goal(let level):
-                    goalPicker(level)
-                }
+        VStack(spacing: 0) {
+            if step != .welcome && step != .placement {
+                topBar
             }
-            .padding(24)
-            .transition(.opacity)
+            ZStack {
+                content
+                    .id(step)
+                    .transition(.asymmetric(
+                        insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
+                        removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity)))
+            }
+            .frame(maxHeight: .infinity)
         }
-        .preferredColorScheme(.dark)
+        .background(theme.background.ignoresSafeArea())
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .data]) { result in
+            guard case .success(let url) = result else { return }
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            if let raw = try? Data(contentsOf: url), model.restore(from: raw) {
+                model.cue(.complete)
+            } else {
+                restoreFailed = true
+            }
+        }
+        .alert("Yedek açılamadı", isPresented: $restoreFailed) {
+            Button("Tamam", role: .cancel) {}
+        } message: {
+            Text("Seçtiğin dosya bir Ezber yedeği değil ya da bozuk.")
+        }
     }
 
-    private func go(_ s: Step) {
-        withAnimation(.easeInOut(duration: 0.25)) { step = s }
+    // MARK: Üst çubuk
+
+    private var topBar: some View {
+        let steps: [Step] = [.name, .motivation, .goal, .level, .reminder, .ready]
+        let index = steps.firstIndex(of: progressStep) ?? 0
+        return HStack(spacing: 14) {
+            Button(action: back) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(theme.textMuted)
+                    .frame(width: 36, height: 36)
+            }
+            .accessibilityLabel("Geri")
+            ProgressBar(value: Double(index + 1) / Double(steps.count), color: theme.accent, track: theme.locked, height: 14)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
     }
 
-    // Hoş geldin
+    private var progressStep: Step {
+        switch step {
+        case .pickLevel, .placement, .result: return .level
+        default: return step
+        }
+    }
+
+    // MARK: Adımlar
+
+    @ViewBuilder
+    private var content: some View {
+        switch step {
+        case .welcome: welcome
+        case .name: nameStep
+        case .motivation: motivationStep
+        case .goal: goalStep
+        case .level: levelStep
+        case .pickLevel: pickLevelStep
+        case .placement:
+            PlacementTestView(mode: .onboarding({ result in
+                level = result
+                go(.result)
+            }), onCancel: { go(.level, forward: false) })
+        case .result: resultStep
+        case .reminder: reminderStep
+        case .ready: readyStep
+        }
+    }
+
     private var welcome: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: 18) {
             Spacer()
-            Text("🔥").font(.system(size: 96))
-            Text("Ezber'e hoş geldin")
-                .font(.largeTitle.bold())
-                .foregroundStyle(.white)
-            Text("Her gün birkaç dakika çalış, serini büyüt, İngilizce kelimeleri kalıcı olarak öğren.")
+            MascotView(mood: .cheer, accessory: .none, size: 170)
+            Text("Merhaba! Ben Kıvı 👋")
+                .font(.rounded(.largeTitle, .heavy))
+                .foregroundStyle(theme.text)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.white.opacity(0.75))
+            Text("Günde birkaç dakikayla İngilizce kelime hazineni büyütelim. Eğlenceli, kısa ve her gün biraz.")
+                .font(.rounded(.body, .semibold))
+                .foregroundStyle(theme.textMuted)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 12)
             Spacer()
-            BigButton(title: "Seviyemi test et (2 dk)", filled: true) { go(.test) }
-            BigButton(title: "Seviyemi kendim seçeyim", filled: false) { go(.choose) }
+            ChunkyButton(title: "Başlayalım", kind: .accent) { go(.name) }
+            Button("Yedeğim var, geri yükle") { importing = true }
+                .font(.rounded(.subheadline, .bold))
+                .foregroundStyle(theme.info)
+                .padding(.bottom, 8)
         }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 12)
     }
 
-    // Seviye seçimi
-    private var chooseLevel: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Button {
-                go(.welcome)
-            } label: {
-                Label("Geri", systemImage: "chevron.left")
+    private var nameStep: some View {
+        StepLayout(mood: .happy, bubble: "Sana nasıl seslenmemi istersin?") {
+            TextField("Adın ya da lakabın", text: $name)
+                .font(.rounded(.title3, .bold))
+                .foregroundStyle(theme.text)
+                .textInputAutocapitalization(.words)
+                .autocorrectionDisabled()
+                .submitLabel(.next)
+                .focused($nameFocused)
+                .onSubmit { go(.motivation) }
+                .padding(16)
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(theme.surface))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(nameFocused ? theme.info : theme.locked, lineWidth: 2))
+        } footer: {
+            ChunkyButton(title: name.trimmed.isEmpty ? "Atla" : "Devam", kind: name.trimmed.isEmpty ? .neutral : .accent) {
+                go(.motivation)
             }
-            .foregroundStyle(Theme.accent)
-            Text("İngilizce seviyen ne?")
-                .font(.title.bold())
-                .foregroundStyle(.white)
-            ScrollView {
-                VStack(spacing: 10) {
-                    ForEach(CEFR.allCases) { level in
-                        Button {
-                            go(.goal(level))
-                        } label: {
-                            LevelRow(level: level)
-                        }
-                        .buttonStyle(.plain)
+        }
+        .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { nameFocused = true } }
+    }
+
+    private var motivationStep: some View {
+        StepLayout(mood: .think, bubble: name.trimmed.isEmpty ? "Neden İngilizce öğreniyorsun?" : "Memnun oldum \(name.trimmed)! Neden İngilizce öğreniyorsun?") {
+            VStack(spacing: 10) {
+                ForEach(Self.motivations) { m in
+                    SelectRow(emoji: m.emoji, title: m.title, detail: m.detail, selected: motivation == m.id) {
+                        motivation = m.id
                     }
                 }
             }
+        } footer: {
+            ChunkyButton(title: "Devam", kind: .accent, enabled: motivation != nil) { go(.goal) }
         }
     }
 
-    // Test sonucu
-    private func result(_ level: CEFR) -> some View {
+    private var goalStep: some View {
+        StepLayout(mood: .happy, bubble: "Günlük hedefin ne olsun? Sonra değiştirebilirsin.") {
+            VStack(spacing: 10) {
+                ForEach(Self.goals, id: \.xp) { g in
+                    SelectRow(emoji: g.xp >= 50 ? "🔥" : (g.xp >= 30 ? "💪" : (g.xp >= 20 ? "🙂" : "😌")),
+                              title: "\(g.title) · \(g.xp) XP", detail: g.detail, selected: goal == g.xp) {
+                        goal = g.xp
+                    }
+                }
+            }
+        } footer: {
+            ChunkyButton(title: "Devam", kind: .accent) { go(.level) }
+        }
+    }
+
+    private var levelStep: some View {
+        StepLayout(mood: .think, bubble: "İngilizcen ne durumda?") {
+            VStack(spacing: 10) {
+                SelectRow(emoji: "🌱", title: "Sıfırdan başlıyorum", detail: "En baştan, A1 seviyesinden", selected: false) {
+                    level = .a1
+                    go(.reminder)
+                }
+                SelectRow(emoji: "🧭", title: "Seviyemi bul", detail: "2 dakikalık kısa test", selected: false) {
+                    go(.placement)
+                }
+                SelectRow(emoji: "📋", title: "Seviyemi biliyorum", detail: "A1–C2 arasından seç", selected: false) {
+                    go(.pickLevel)
+                }
+            }
+        } footer: {
+            EmptyView()
+        }
+    }
+
+    private var pickLevelStep: some View {
+        StepLayout(mood: .happy, bubble: "Hangi seviyeden başlayalım? Önceki üniteler senin için açılır.") {
+            VStack(spacing: 10) {
+                ForEach(CEFR.allCases) { l in
+                    SelectRow(emoji: l.emoji, title: "\(l.rawValue) · \(l.title)", detail: l.summary, selected: level == l) {
+                        level = l
+                    }
+                }
+            }
+        } footer: {
+            ChunkyButton(title: "Devam", kind: .accent) { go(.reminder) }
+        }
+    }
+
+    private var resultStep: some View {
         VStack(spacing: 16) {
             Spacer()
-            Text(level.emoji).font(.system(size: 84))
-            Text("Seviyen")
-                .foregroundStyle(.white.opacity(0.6))
-            Text(level.deckName)
-                .font(.largeTitle.bold())
-                .foregroundStyle(Theme.accent)
-            Text(level.summary)
+            MascotView(mood: level >= .b1 ? .wow : .cheer, accessory: .none, size: 140)
+            Text("Başlangıç seviyen")
+                .font(.rounded(.title3, .bold))
+                .foregroundStyle(theme.textMuted)
+            Text("\(level.emoji) \(level.rawValue)")
+                .font(.system(size: 64, weight: .black, design: .rounded))
+                .foregroundStyle(theme.accent)
+            Text(level.title)
+                .font(.rounded(.title2, .heavy))
+                .foregroundStyle(theme.text)
+            Text(unlockedText)
+                .font(.rounded(.body, .semibold))
+                .foregroundStyle(theme.textMuted)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.white.opacity(0.85))
-            Text(level.next.map { "\(level.rawValue) kelimeleriyle başlayacaksın, ardından \($0.rawValue) gelecek." }
-                 ?? "\(level.rawValue) kelimeleriyle başlayacaksın.")
-                .font(.footnote)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.white.opacity(0.6))
+                .padding(.horizontal, 12)
             Spacer()
-            BigButton(title: "Devam", filled: true) { go(.goal(level)) }
-            BigButton(title: "Farklı seviye seç", filled: false) { go(.choose) }
+            ChunkyButton(title: "Harika, devam", kind: .accent) { go(.reminder) }
+        }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 12)
+    }
+
+    private var unlockedText: String {
+        if level == .a1 { return "En baştan, sağlam temellerle başlıyoruz!" }
+        let below = CEFR.allCases.filter { $0 < level }.map(\.rawValue).joined(separator: ", ")
+        return "\(below) üniteleri senin için açıldı. İstersen onları da tekrar yapabilirsin."
+    }
+
+    private var reminderStep: some View {
+        StepLayout(mood: .wink, bubble: "Her gün aynı saatte hatırlatayım mı? Alışkanlık böyle oluşur!") {
+            VStack(spacing: 14) {
+                DatePicker("Saat", selection: $reminderTime, displayedComponents: .hourAndMinute)
+                    .datePickerStyle(.wheel)
+                    .labelsHidden()
+                    .frame(maxWidth: .infinity)
+                    .card(padding: 8)
+                Text("O gün dersini yaptıysan bildirim gelmez.")
+                    .font(.rounded(.footnote, .semibold))
+                    .foregroundStyle(theme.textMuted)
+            }
+        } footer: {
+            VStack(spacing: 8) {
+                ChunkyButton(title: "Hatırlat", icon: "bell.fill", kind: .accent) {
+                    let c = Calendar.current.dateComponents([.hour, .minute], from: reminderTime)
+                    model.update {
+                        $0.reminderHour = c.hour ?? 20
+                        $0.reminderMinute = c.minute ?? 0
+                    }
+                    Task {
+                        _ = await model.setReminder(enabled: true)
+                        go(.ready)
+                    }
+                }
+                Button("Şimdi değil") { go(.ready) }
+                    .font(.rounded(.subheadline, .bold))
+                    .foregroundStyle(theme.textMuted)
+                    .padding(.vertical, 6)
+            }
         }
     }
 
-    // Günlük hedef
-    private func goalPicker(_ level: CEFR) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Button {
-                go(.choose)
-            } label: {
-                Label("Geri", systemImage: "chevron.left")
-            }
-            .foregroundStyle(Theme.accent)
-            Text("Günlük hedefin ne olsun?")
-                .font(.title.bold())
-                .foregroundStyle(.white)
-            Text("Hedefini tamamladığın her gün serin 1 artar 🔥")
-                .foregroundStyle(.white.opacity(0.7))
-            ForEach(goals) { option in
-                Button {
-                    goal = option.cards
-                } label: {
-                    HStack {
-                        Text(option.title).font(.headline)
-                        Spacer()
-                        Text("\(option.cards) kart · \(option.time)")
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.7))
-                    }
-                    .padding()
-                    .background(goal == option.cards ? Theme.accent.opacity(0.22) : Theme.card,
-                                in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(goal == option.cards ? Theme.accent : Color.clear, lineWidth: 2)
-                    )
-                    .foregroundStyle(.white)
-                }
-                .buttonStyle(.plain)
-            }
+    private var readyStep: some View {
+        VStack(spacing: 16) {
             Spacer()
-            BigButton(title: "Başla", filled: true) {
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                model.completeOnboarding(level: level, goal: goal)
+            MascotView(mood: .cheer, accessory: .none, size: 160)
+            Text(name.trimmed.isEmpty ? "Hazırsın!" : "Hazırsın, \(name.trimmed)!")
+                .font(.rounded(.largeTitle, .heavy))
+                .foregroundStyle(theme.text)
+            VStack(spacing: 8) {
+                Pill(text: "🎯 Günde \(goal) XP", color: theme.gold)
+                Pill(text: "\(level.emoji) \(level.rawValue) seviyesinden başlıyorsun", color: theme.success)
+                if let course = Catalog.suggestedCourse(for: motivation) {
+                    Pill(text: "\(Catalog.course(course).emoji) Sana özel kurs: \(Catalog.course(course).title)", color: theme.info)
+                }
+            }
+            Text("İlk dersin 3 dakika sürer. Yeni kelimeleri öğrenip hemen pratik yapacaksın.")
+                .font(.rounded(.body, .semibold))
+                .foregroundStyle(theme.textMuted)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 12)
+            Spacer()
+            ChunkyButton(title: "İlk dersime başla", icon: "play.fill", kind: .accent) {
+                model.completeOnboarding(name: name, motivation: motivation, goal: goal, level: level)
+                model.cue(.complete)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { model.startNextLesson() }
             }
         }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 12)
+    }
+
+    // MARK: Gezinme
+
+    private func go(_ s: Step, forward: Bool = true) {
+        nameFocused = false
+        self.forward = forward
+        withAnimation(.easeInOut(duration: 0.3)) { step = s }
+    }
+
+    private func back() {
+        let previous: Step
+        switch step {
+        case .name: previous = .welcome
+        case .motivation: previous = .name
+        case .goal: previous = .motivation
+        case .level: previous = .goal
+        case .pickLevel, .result: previous = .level
+        case .reminder: previous = .level
+        case .ready: previous = .reminder
+        default: previous = .welcome
+        }
+        go(previous, forward: false)
     }
 }
 
-struct LevelRow: View {
-    let level: CEFR
+/// Maskot + konuşma balonu + içerik + alt buton düzeni
+struct StepLayout<Content: View, Footer: View>: View {
+    @EnvironmentObject var model: AppModel
+    let mood: MascotMood
+    let bubble: String
+    @ViewBuilder let content: Content
+    @ViewBuilder let footer: Footer
 
     var body: some View {
-        HStack(spacing: 14) {
-            Text(level.emoji).font(.title)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(level.deckName).font(.headline).foregroundStyle(.white)
-                Text(level.summary).font(.caption).foregroundStyle(.white.opacity(0.65))
+        VStack(spacing: 16) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    HStack(alignment: .center, spacing: 14) {
+                        MascotView(mood: mood, accessory: .none, size: 78)
+                        SpeechBubble(text: bubble, font: .rounded(.headline, .bold))
+                        Spacer(minLength: 0)
+                    }
+                    content
+                }
+                .padding(.top, 16)
             }
-            Spacer()
-            Image(systemName: "chevron.right").foregroundStyle(.white.opacity(0.4))
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            footer
         }
-        .padding()
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 20)
+        .padding(.bottom, 12)
     }
 }
 
-struct BigButton: View {
+struct SelectRow: View {
+    @Environment(\.theme) private var theme
+    let emoji: String
     let title: String
-    let filled: Bool
+    let detail: String
+    let selected: Bool
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.headline)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-                .background(filled ? Theme.accent : Color.white.opacity(0.08),
-                            in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .foregroundStyle(filled ? Color.black : Color.white)
+        Button {
+            Haptics.tap()
+            action()
+        } label: {
+            HStack(spacing: 14) {
+                Text(emoji).font(.system(size: 28)).frame(width: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.rounded(.headline, .heavy))
+                        .foregroundStyle(theme.text)
+                    Text(detail)
+                        .font(.rounded(.subheadline))
+                        .foregroundStyle(theme.textMuted)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                if selected {
+                    Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(theme.info)
+                }
+            }
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(selected ? theme.info.opacity(0.14) : theme.surface))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(selected ? theme.info : theme.locked, lineWidth: 2))
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(selected ? theme.info.opacity(0.5) : theme.locked).offset(y: 4))
         }
         .buttonStyle(.plain)
     }
@@ -209,144 +421,257 @@ struct BigButton: View {
 // MARK: - Seviye testi
 
 struct PlacementTestView: View {
-    let onFinish: (CEFR) -> Void
-
-    static let perLevel = 4
-    static let passMark = 3
-
-    struct Question {
-        let word: String
-        let options: [String]
-        let answer: Int
+    enum Mode {
+        case onboarding((CEFR) -> Void)
+        case retake
     }
+
+    @EnvironmentObject var model: AppModel
+    @Environment(\.theme) private var theme
+    @Environment(\.dismiss) private var dismiss
+    let mode: Mode
+    var onCancel: (() -> Void)? = nil
+
+    private static let perLevel = 4
 
     @State private var levelIndex = 0
-    @State private var questions: [Question] = []
-    @State private var qIndex = 0
-    @State private var correct = 0
+    @State private var asked = 0
+    @State private var correctInLevel = 0
+    @State private var wrongInLevel = 0
+    @State private var words: [Word] = []
+    @State private var current: Word? = nil
+    @State private var options: [String] = []
+    @State private var answer = 0
     @State private var picked: Int? = nil
-    @State private var finished = false
-
-    private var level: CEFR { CEFR.allCases[levelIndex] }
+    @State private var result: CEFR? = nil
+    @State private var totalAsked = 0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text("Seviye testi").font(.headline)
-                Spacer()
-                Text(level.rawValue)
-                    .font(.headline)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Theme.accent.opacity(0.2), in: Capsule())
-                    .foregroundStyle(Theme.accent)
-            }
-            .foregroundStyle(.white)
-            ProgressView(value: Double(levelIndex * Self.perLevel + qIndex),
-                         total: Double(CEFR.allCases.count * Self.perLevel))
-                .tint(Theme.accent)
-
-            if qIndex < questions.count {
-                let q = questions[qIndex]
-                Spacer()
-                Text("Bu kelimenin anlamı ne?")
-                    .foregroundStyle(.white.opacity(0.6))
-                    .frame(maxWidth: .infinity)
-                Text(q.word)
-                    .font(.system(size: 40, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .minimumScaleFactor(0.5)
-                Spacer()
-                ForEach(q.options.indices, id: \.self) { i in
-                    Button {
-                        pick(i, q)
-                    } label: {
-                        Text(q.options[i])
-                            .font(.headline)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .padding(.horizontal, 8)
-                            .background(color(for: i, q), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .foregroundStyle(.white)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(picked != nil)
-                }
+        VStack(spacing: 16) {
+            HStack(spacing: 14) {
                 Button {
-                    pick(-1, q)
+                    if let onCancel { onCancel() } else { dismiss() }
                 } label: {
-                    Text("Bilmiyorum")
-                        .font(.subheadline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
+                    Image(systemName: "xmark")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(theme.textMuted)
+                        .frame(width: 36, height: 36)
                 }
-                .foregroundStyle(.white.opacity(0.6))
-                .disabled(picked != nil)
+                ProgressBar(value: result != nil ? 1 : Double(levelIndex * Self.perLevel + asked) / Double(CEFR.allCases.count * Self.perLevel),
+                            color: theme.info, track: theme.locked, height: 14)
+            }
+            if let result {
+                resultView(result)
+            } else if let word = current {
+                question(word)
+            } else {
+                Spacer()
             }
         }
-        .onAppear {
-            if questions.isEmpty { questions = Self.makeQuestions(for: level) }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+        .background(theme.background.ignoresSafeArea())
+        .onAppear { startLevel() }
+    }
+
+    private var level: CEFR { CEFR.allCases[min(levelIndex, CEFR.allCases.count - 1)] }
+
+    private func question(_ word: Word) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Pill(text: "\(level.emoji) \(level.rawValue) soruları", color: theme.info)
+            Text("Bu kelimenin anlamı ne?")
+                .font(.rounded(.title2, .heavy))
+                .foregroundStyle(theme.text)
+            HStack(spacing: 12) {
+                Text(word.en)
+                    .font(.system(size: 34, weight: .heavy, design: .rounded))
+                    .foregroundStyle(theme.text)
+                    .minimumScaleFactor(0.5)
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+                SpeakButton(text: word.en, voice: model.data.accent, size: 48)
+            }
+            .card(padding: 16)
+            Spacer(minLength: 0)
+            VStack(spacing: 12) {
+                ForEach(Array(options.enumerated()), id: \.offset) { i, text in
+                    OptionRow(number: i + 1, text: text, state: state(i)) { choose(i) }
+                        .disabled(picked != nil)
+                }
+            }
+            Button {
+                choose(-1)
+            } label: {
+                Text("Bilmiyorum")
+                    .font(.rounded(.subheadline, .bold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+            }
+            .foregroundStyle(theme.textMuted)
+            .disabled(picked != nil)
+        }
+        .id(word.key)
+        .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
+    }
+
+    private func resultView(_ level: CEFR) -> some View {
+        VStack(spacing: 16) {
+            Spacer()
+            MascotView(mood: level >= .b1 ? .wow : .cheer, accessory: model.accessory, size: 130)
+            Text("Başlangıç seviyen")
+                .font(.rounded(.title3, .bold))
+                .foregroundStyle(theme.textMuted)
+            Text("\(level.emoji) \(level.rawValue) · \(level.title)")
+                .font(.rounded(.largeTitle, .heavy))
+                .foregroundStyle(theme.accent)
+                .multilineTextAlignment(.center)
+            Text("\(totalAsked) soruya göre en uygun başlangıç noktası bu.")
+                .font(.rounded(.body, .semibold))
+                .foregroundStyle(theme.textMuted)
+                .multilineTextAlignment(.center)
+            Spacer()
+            ChunkyButton(title: "Bu seviyeden başla", kind: .accent) {
+                model.setLevel(level)
+                model.cue(.complete)
+                dismiss()
+            }
         }
     }
 
-    private func color(for i: Int, _ q: Question) -> Color {
-        guard let picked else { return Theme.card }
-        if i == q.answer { return Theme.gradeColor(.good) }
-        if i == picked { return Theme.gradeColor(.again) }
-        return Theme.card.opacity(0.5)
+    private func state(_ i: Int) -> OptionState {
+        guard let p = picked else { return .normal }
+        if i == answer { return .correct }
+        if i == p { return .wrong }
+        return .dimmed
     }
 
-    private func pick(_ i: Int, _ q: Question) {
+    private func startLevel() {
+        guard current == nil, result == nil else { return }
+        words = Array(Catalog.words(level: level).shuffled().prefix(Self.perLevel + 2))
+        asked = 0
+        correctInLevel = 0
+        wrongInLevel = 0
+        nextQuestion()
+    }
+
+    private func nextQuestion() {
+        guard !words.isEmpty else {
+            finishLevel()
+            return
+        }
+        let w = words.removeFirst()
+        let pool = Catalog.words(level: level).map(\.tr)
+        let (o, a) = LessonBuilder.choice(w.tr, from: pool)
+        withAnimation(.easeInOut(duration: 0.25)) {
+            current = w
+            options = o
+            answer = a
+            picked = nil
+        }
+    }
+
+    private func choose(_ i: Int) {
+        guard picked == nil else { return }
         picked = i
-        if i == q.answer {
-            correct += 1
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        asked += 1
+        totalAsked += 1
+        if i == answer {
+            correctInLevel += 1
+            model.cue(.correct)
         } else {
-            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            wrongInLevel += 1
+            model.cue(.wrong)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { advance() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            if wrongInLevel >= 2 || asked >= Self.perLevel {
+                finishLevel()
+            } else {
+                nextQuestion()
+            }
+        }
     }
 
-    private func advance() {
-        guard !finished else { return }
-        picked = nil
-        let answered = qIndex + 1
-        let wrong = answered - correct
-        // Bu seviyeyi geçemeyeceği kesinleştiyse beklemeden bitir
-        if wrong > Self.perLevel - Self.passMark {
-            finish(level)
-            return
-        }
-        if answered < questions.count {
-            qIndex += 1
-            return
-        }
-        // Seviye geçildi
-        if let next = level.next {
+    private func finishLevel() {
+        let passed = correctInLevel >= Self.perLevel - 1
+        if passed && levelIndex < CEFR.allCases.count - 1 {
             levelIndex += 1
-            correct = 0
-            qIndex = 0
-            questions = Self.makeQuestions(for: next)
+            current = nil
+            startLevel()
         } else {
-            finish(.c2)
+            let found = passed ? CEFR.c2 : level
+            switch mode {
+            case .onboarding(let done):
+                done(found)
+            case .retake:
+                withAnimation(.easeInOut(duration: 0.3)) { result = found }
+                model.cue(.complete)
+            }
         }
     }
+}
 
-    private func finish(_ result: CEFR) {
-        finished = true
-        onFinish(result)
-    }
+// MARK: - Yenilikler (1.x'ten gelenler için)
 
-    static func makeQuestions(for level: CEFR) -> [Question] {
-        let words = WordBank.words(for: level)
-        let picks = Array(words.shuffled().prefix(perLevel))
-        return picks.map { w in
-            let distractors = words.map { $0.1 }.filter { $0 != w.1 }.shuffled().prefix(3)
-            var options = [w.1] + Array(distractors)
-            options.shuffle()
-            return Question(word: w.0, options: options, answer: options.firstIndex(of: w.1) ?? 0)
+struct WhatsNewView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.theme) private var theme
+    @State private var name = ""
+
+    private let features: [(String, String, String)] = [
+        ("🗺️", "Öğrenme yolu", "A1'den C2'ye 58 ünite, kısa dersler ve ünite testleri"),
+        ("🎮", "7 çeşit alıştırma", "Dinle, eşleştir, cümle kur, yaz, konuş ve daha fazlası"),
+        ("📚", "Konu kursları", "Phrasal verbs, deyimler, seyahat, iş ve oyun İngilizcesi"),
+        ("🔥", "Yeni seri sistemi", "Dondurucu, seri onarımı, takvim ve seri ödülleri"),
+        ("💎", "Elmas ve mağaza", "8 tema ve Kıvı için aksesuarlar"),
+        ("🎯", "Görevler ve rozetler", "Her gün yeni görevler, 30 rozet"),
+        ("🔁", "Akıllı tekrar", "Unutmak üzere olduğun kelimeler tam zamanında"),
+    ]
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                MascotView(mood: .cheer, accessory: .partyHat, size: 120)
+                    .padding(.top, 24)
+                Text("Ezber 2.0'a hoş geldin! 🎉")
+                    .font(.rounded(.title, .heavy))
+                    .foregroundStyle(theme.text)
+                    .multilineTextAlignment(.center)
+                Text("Uygulamayı baştan yaptık. Kelimelerin, serin ve XP'n korundu.")
+                    .font(.rounded(.body, .semibold))
+                    .foregroundStyle(theme.textMuted)
+                    .multilineTextAlignment(.center)
+                VStack(spacing: 10) {
+                    ForEach(features, id: \.1) { f in
+                        HStack(spacing: 14) {
+                            Text(f.0).font(.system(size: 28)).frame(width: 40)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(f.1).font(.rounded(.headline, .heavy)).foregroundStyle(theme.text)
+                                Text(f.2).font(.rounded(.subheadline)).foregroundStyle(theme.textMuted)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                    }
+                }
+                .card(padding: 16)
+                HStack(spacing: 10) {
+                    Text("🎁").font(.system(size: 28))
+                    Text("Hoş geldin hediyesi: hesabında en az 200 💎 var!")
+                        .font(.rounded(.subheadline, .heavy))
+                        .foregroundStyle(theme.gem)
+                    Spacer(minLength: 0)
+                }
+                .card(padding: 14)
+                LabeledField(title: "Sana nasıl seslenelim? (isteğe bağlı)", text: $name, autocap: true)
+                ChunkyButton(title: "Hadi başlayalım!", kind: .accent) {
+                    if !name.trimmed.isEmpty { model.update { $0.name = name.trimmed } }
+                    model.markWhatsNewSeen()
+                    model.cue(.complete)
+                }
+            }
+            .padding(20)
         }
+        .background(theme.background.ignoresSafeArea())
+        .onAppear { name = model.data.name }
     }
 }

@@ -3,70 +3,126 @@ import SwiftUI
 @main
 struct EzberApp: App {
     @StateObject private var model = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            RootView()
                 .environmentObject(model)
-                .preferredColorScheme(.dark)
-        }
-    }
-}
-
-struct ContentView: View {
-    @EnvironmentObject var model: AppModel
-    @Environment(\.scenePhase) private var scenePhase
-
-    var body: some View {
-        TabView {
-            StudyView()
-                .tabItem { Label("Çalış", systemImage: "rectangle.on.rectangle.angled") }
-            PracticeView()
-                .tabItem { Label("Alıştırma", systemImage: "bolt.fill") }
-            DecksView()
-                .tabItem { Label("Desteler", systemImage: "square.stack.3d.up.fill") }
-            StatsView()
-                .tabItem { Label("Profil", systemImage: "person.crop.circle.fill") }
-        }
-        .tint(Theme.accent)
-        .overlay(alignment: .top) {
-            if let toast = model.toasts.first {
-                ToastView(text: toast)
-                    .id(toast + "\(model.toasts.count)")
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .task {
-                        try? await Task.sleep(nanoseconds: 2_300_000_000)
-                        withAnimation(.easeInOut) { model.popToast() }
-                    }
-                    .onTapGesture { withAnimation { model.popToast() } }
-            }
-        }
-        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: model.toasts)
-        .fullScreenCover(isPresented: Binding(get: { !model.data.onboardingDone },
-                                              set: { _ in })) {
-            OnboardingView().environmentObject(model)
+                .environment(\.theme, model.theme)
+                .preferredColorScheme(model.theme.scheme)
+                .tint(model.theme.accent)
         }
         .onChange(of: scenePhase) { _, phase in
-            // Widget'ta çalıştığın kartlar uygulamaya da yansısın
-            if phase == .active { model.reload() }
+            switch phase {
+            case .active: model.didBecomeActive()
+            case .background: model.didEnterBackground()
+            default: break
+            }
         }
     }
 }
 
-struct ToastView: View {
-    let text: String
+struct RootView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.theme) private var theme
 
     var body: some View {
-        Text(text)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.white)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().stroke(Theme.accent.opacity(0.5), lineWidth: 1))
-            .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
+        ZStack {
+            theme.background.ignoresSafeArea()
+            if model.data.onboardingDone {
+                MainTabs()
+                    .transition(.opacity)
+            } else {
+                OnboardingView()
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.4), value: model.data.onboardingDone)
+        .overlay(alignment: .top) { ToastHost() }
+        .onOpenURL { model.handle($0) }
+        .fullScreenCover(item: $model.activePlan) { plan in
+            LessonView(plan: plan) { model.closeLesson() }
+                .environmentObject(model)
+                .environment(\.theme, model.theme)
+        }
+        .sheet(isPresented: $model.showStreak) {
+            StreakSheet()
+                .environmentObject(model)
+                .environment(\.theme, model.theme)
+        }
+        .sheet(isPresented: $model.showWhatsNew) {
+            WhatsNewView()
+                .environmentObject(model)
+                .environment(\.theme, model.theme)
+                .interactiveDismissDisabled()
+        }
+        .sheet(isPresented: $model.showPlacement) {
+            PlacementTestView(mode: .retake)
+                .environmentObject(model)
+                .environment(\.theme, model.theme)
+        }
+    }
+}
+
+struct MainTabs: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        TabView(selection: $model.tab) {
+            Tab("Öğren", systemImage: "map.fill", value: AppTab.learn) {
+                PathView().tabBarStyle(theme)
+            }
+            Tab("Antrenman", systemImage: "dumbbell.fill", value: AppTab.practice) {
+                PracticeView().tabBarStyle(theme)
+            }
+            .badge(model.data.dueCount)
+            Tab("Kelimeler", systemImage: "book.closed.fill", value: AppTab.words) {
+                WordsView().tabBarStyle(theme)
+            }
+            Tab("Profil", systemImage: "person.crop.circle.fill", value: AppTab.profile) {
+                ProfileView().tabBarStyle(theme)
+            }
+        }
+        .onChange(of: model.tab) { _, _ in Haptics.tap() }
+    }
+}
+
+extension View {
+    /// Sayfa (sheet) içeriğine model ve temayı açıkça aktarır
+    func ezberEnvironment(_ model: AppModel) -> some View {
+        self.environmentObject(model)
+            .environment(\.theme, model.theme)
+    }
+}
+
+private extension View {
+    func tabBarStyle(_ theme: AppTheme) -> some View {
+        self
+            .toolbarBackground(theme.surface, for: .tabBar)
+            .toolbarBackground(.visible, for: .tabBar)
+            .toolbarColorScheme(theme.scheme, for: .tabBar)
+    }
+}
+
+/// Ekranın üstünde kısa süre görünen bildirimler
+struct ToastHost: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        ZStack {
+            if let item = model.toasts.first {
+                ToastView(text: item.text)
+                    .id(item.id)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .onTapGesture { model.popToast(item.id) }
+                    .task(id: item.id) {
+                        try? await Task.sleep(nanoseconds: 2_600_000_000)
+                        model.popToast(item.id)
+                    }
+            }
+        }
+        .allowsHitTesting(!model.toasts.isEmpty)
     }
 }

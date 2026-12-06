@@ -1,521 +1,465 @@
 import SwiftUI
-import UIKit
+import Combine
 
-// MARK: - Alıştırma sekmesi
+// MARK: - Antrenman sekmesi
 
 struct PracticeView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.theme) private var theme
+    @State private var showQuick = false
+    @State private var showShop = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    QuestsCard(data: model.data)
-
-                    if let level = model.data.currentLevel, level.next != nil {
-                        examCard(level)
-                    }
-
-                    Text("Alıştırmalar")
-                        .font(.title3.bold())
-                        .foregroundStyle(.white)
-                    Text("Bunlar tekrar takvimini etkilemez; XP ve görev kazandırır.")
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.55))
-
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                        NavigationLink {
-                            QuizRunnerView(kind: .quick)
-                        } label: {
-                            ModeTile(emoji: "⚡", title: "Hızlı tur", subtitle: "10 soru, soru başı 10 sn")
-                        }
-                        NavigationLink {
-                            QuizRunnerView(kind: .blank)
-                        } label: {
-                            ModeTile(emoji: "✏️", title: "Boşluk doldurma", subtitle: "Cümledeki kelimeyi bul")
-                        }
-                        NavigationLink {
-                            PronunciationView()
-                        } label: {
-                            ModeTile(emoji: "🎤", title: "Telaffuz", subtitle: "Söyle, telefon dinlesin")
-                        }
-                        NavigationLink {
-                            HardWordsView()
-                        } label: {
-                            ModeTile(emoji: "💪", title: "Zor kelimeler", subtitle: "\(model.data.hardCards.count) kelime")
-                        }
+                VStack(spacing: 16) {
+                    QuestsCard()
+                    reviewCard
+                    drills
+                    quickCard
+                }
+                .padding(16)
+                .padding(.bottom, 20)
+            }
+            .scrollIndicators(.hidden)
+            .background(theme.background.ignoresSafeArea())
+            .navigationTitle("Antrenman")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showShop = true } label: {
+                        StatPill(icon: "💎", value: "\(model.data.gems)", color: theme.gem)
                     }
                     .buttonStyle(.plain)
                 }
-                .padding()
             }
-            .background(Theme.background.ignoresSafeArea())
-            .navigationTitle("Alıştırma")
+            .toolbarBackground(theme.bgTop, for: .navigationBar)
+            .navigationDestination(isPresented: $showShop) { ShopView() }
+            .fullScreenCover(isPresented: $showQuick) {
+                QuickRoundView().ezberEnvironment(model)
+            }
         }
     }
 
-    @ViewBuilder
-    private func examCard(_ level: CEFR) -> some View {
-        let p = model.data.levelProgress(level)
-        let ratio = p.total > 0 ? Double(p.done) / Double(p.total) : 0
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("🎖️ Seviye atlama sınavı")
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                Spacer()
-                Text("\(level.rawValue) → \(level.next?.rawValue ?? "")")
-                    .font(.subheadline.bold())
-                    .foregroundStyle(Theme.accent)
-            }
-            if model.data.examReady {
-                Text("\(level.rawValue) kelimelerinin çoğunu öğrendin. Sınavı geçersen \(level.next?.deckName ?? "") seviyesine geçersin (+200 XP).")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.8))
-                NavigationLink {
-                    QuizRunnerView(kind: .exam)
-                } label: {
-                    Text("Sınava gir")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14))
-                        .foregroundStyle(.black)
+    // MARK: Akıllı tekrar
+
+    private var reviewCard: some View {
+        let data = model.data
+        let due = data.dueCount
+        let seen = data.seenCards
+        let counts = (1...4).map { s in seen.filter { $0.strength == s }.count }
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Text("🔁").font(.system(size: 36))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Akıllı tekrar")
+                        .font(.rounded(.title3, .heavy))
+                        .foregroundStyle(theme.text)
+                    Text(due > 0 ? "\(due) kelimenin unutulmadan tekrar zamanı geldi."
+                         : (seen.isEmpty ? "Ders yaptıkça kelimelerin burada tekrar sırasına girer."
+                            : "Şu an tekrar edilecek kelime yok. Harika!"))
+                        .font(.rounded(.subheadline, .medium))
+                        .foregroundStyle(theme.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .buttonStyle(.plain)
-            } else {
-                Text(p.total == 0
-                     ? "Sınav, \(level.deckName) destesindeki kelimeleri öğrendikçe açılır."
-                     : "\(level.rawValue) destesinin %60'ını öğrenince açılır. Şu an: %\(Int(ratio * 100))")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.7))
-                ProgressView(value: min(ratio / 0.6, 1))
-                    .tint(Theme.accent)
             }
-        }
-        .padding(14)
-        .background(Theme.card.opacity(0.7), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-}
-
-struct ModeTile: View {
-    let emoji: String
-    let title: String
-    let subtitle: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(emoji).font(.largeTitle)
-            Text(title).font(.headline).foregroundStyle(.white)
-            Text(subtitle).font(.caption).foregroundStyle(.white.opacity(0.6))
-        }
-        .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
-        .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-}
-
-// MARK: - Günlük görevler kartı
-
-struct QuestsCard: View {
-    let data: AppData
-
-    var body: some View {
-        let defs = Quests.pool(goal: data.dailyGoal)
-        let today = data.questIDs.compactMap { id in defs.first { $0.id == id } }
-        let allDone = !today.isEmpty && today.allSatisfy { data.isQuestClaimed($0.id) }
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("🎯 Günlük görevler")
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                Spacer()
-                Text(allDone ? "Hepsi tamam ✓" : "Hepsi: +\(Quests.bonus) XP bonus")
-                    .font(.caption.bold())
-                    .foregroundStyle(allDone ? Color.green : Theme.accent)
-            }
-            ForEach(today, id: \.id) { q in
-                let done = data.isQuestClaimed(q.id)
-                let progress = data.questProgress(q)
-                HStack(spacing: 10) {
-                    Text(q.emoji).font(.title3)
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(q.title)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(done ? Color.white.opacity(0.5) : Color.white)
-                                .strikethrough(done)
-                            Spacer()
-                            Text(done ? "✓" : "\(progress)/\(q.target)")
-                                .font(.caption.bold())
-                                .foregroundStyle(done ? Color.green : Color.white.opacity(0.7))
+            if !seen.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    GeometryReader { geo in
+                        HStack(spacing: 2) {
+                            ForEach(0..<4, id: \.self) { i in
+                                Rectangle()
+                                    .fill(strengthColor(i + 1))
+                                    .frame(width: max(0, geo.size.width * CGFloat(counts[i]) / CGFloat(max(seen.count, 1)) - 2))
+                            }
                         }
-                        ProgressView(value: Double(progress), total: Double(q.target))
-                            .tint(done ? Color.green : Theme.accent)
+                    }
+                    .frame(height: 12)
+                    .clipShape(Capsule())
+                    HStack(spacing: 10) {
+                        ForEach(0..<4, id: \.self) { i in
+                            HStack(spacing: 4) {
+                                Circle().fill(strengthColor(i + 1)).frame(width: 8, height: 8)
+                                Text("\(["Zayıf", "Gelişiyor", "İyi", "Usta"][i]) \(counts[i])")
+                                    .font(.rounded(.caption2, .semibold))
+                                    .foregroundStyle(theme.textMuted)
+                                    .lineLimit(1)
+                            }
+                        }
                     }
                 }
             }
-            Text("Her görev +\(Quests.reward) XP. Görevler her gün yenilenir.")
-                .font(.caption2)
-                .foregroundStyle(.white.opacity(0.5))
+            if due > 0 {
+                ChunkyButton(title: "Tekrara başla", icon: "play.fill", kind: .info) { model.startReview() }
+            } else if let next = data.nextReviewDate {
+                Label("Sıradaki tekrar \(next.formatted(.relative(presentation: .named).locale(Locale(identifier: "tr_TR"))))",
+                      systemImage: "clock")
+                    .font(.rounded(.subheadline, .semibold))
+                    .foregroundStyle(theme.textMuted)
+            }
         }
-        .padding(14)
-        .background(Theme.card.opacity(0.7), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .card(padding: 16)
     }
-}
 
-// MARK: - Soru motoru
-
-struct QuizQuestion: Identifiable {
-    let id = UUID()
-    let prompt: String
-    let hint: String?
-    let options: [String]
-    let answer: Int
-    let speakText: String?
-    let card: Card?
-}
-
-enum QuizKind {
-    case quick, blank, hard, exam
-
-    var title: String {
-        switch self {
-        case .quick: return "Hızlı tur"
-        case .blank: return "Boşluk doldurma"
-        case .hard: return "Zor kelimeler"
-        case .exam: return "Seviye sınavı"
+    private func strengthColor(_ s: Int) -> Color {
+        switch s {
+        case 1: return theme.flame
+        case 2: return theme.gold
+        case 3: return theme.info
+        default: return theme.success
         }
     }
 
-    var practiceKind: PracticeKind {
-        switch self {
-        case .quick, .hard: return .quiz
-        case .blank: return .blank
-        case .exam: return .exam
-        }
-    }
+    // MARK: Hedefli antrenmanlar
 
-    var timed: Bool { self == .quick }
-}
-
-enum QuizBuilder {
-    static let count = 10
-
-    private static func options(correct: String, from pool: [String]) -> ([String], Int) {
-        var others = Array(Set(pool.filter { $0.lowercased() != correct.lowercased() })).shuffled().prefix(3)
-        if others.count < 3 {
-            let fallback = WordBank.words(for: .a2).map { $0.1 }.filter { $0 != correct }.shuffled()
-            others += fallback.prefix(3 - others.count)
-        }
-        var opts = [correct] + Array(others)
-        opts.shuffle()
-        return (opts, opts.firstIndex(of: correct) ?? 0)
-    }
-
-    /// Kelime → anlam (veya ters yönde) çoktan seçmeli sorular
-    static func meaning(from cards: [Card]) -> [QuizQuestion] {
-        guard !cards.isEmpty else { return [] }
-        let picks = Array(cards.shuffled().prefix(count))
-        let backs = cards.map(\.back)
-        let fronts = cards.map(\.front)
-        return picks.map { card in
-            if Bool.random() {
-                let (opts, ans) = options(correct: card.back, from: backs)
-                return QuizQuestion(prompt: card.front, hint: "Anlamı ne?", options: opts, answer: ans, speakText: card.front, card: card)
-            } else {
-                let (opts, ans) = options(correct: card.front, from: fronts)
-                return QuizQuestion(prompt: card.back, hint: "İngilizcesi ne?", options: opts, answer: ans, speakText: nil, card: card)
+    private var drills: some View {
+        let data = model.data
+        let seenCount = data.seenCards.filter { !$0.suspended }.count
+        let kinds = DrillKind.allCases.filter { $0 != .speaking || data.speakExercises }
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Hedefli antrenman")
+                .font(.rounded(.title3, .heavy))
+                .foregroundStyle(theme.text)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                ForEach(kinds) { kind in
+                    let available = kind == .weak ? data.hardCards.count >= 4 : seenCount >= 4
+                    Button {
+                        model.startDrill(kind)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(kind.emoji).font(.system(size: 30))
+                            Text(kind.title)
+                                .font(.rounded(.headline, .heavy))
+                                .foregroundStyle(theme.text)
+                            Text(available ? kind.subtitle : lockedText(kind, data: data))
+                                .font(.rounded(.caption, .semibold))
+                                .foregroundStyle(theme.textMuted)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 110, alignment: .topLeading)
+                        .card(padding: 14)
+                        .opacity(available ? 1 : 0.55)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
     }
 
-    /// Örnek cümlede kelimeyi boş bırakır
-    static func blanks(from cards: [Card]) -> [QuizQuestion] {
-        let usable = cards.filter { blanked($0) != nil }
-        guard !usable.isEmpty else { return [] }
-        let fronts = cards.map(\.front)
-        return Array(usable.shuffled().prefix(count)).compactMap { card in
-            guard let sentence = blanked(card) else { return nil }
-            let (opts, ans) = options(correct: card.front, from: fronts)
-            return QuizQuestion(prompt: sentence, hint: "İpucu: \(card.back)", options: opts, answer: ans, speakText: card.example, card: card)
-        }
+    private func lockedText(_ kind: DrillKind, data: AppData) -> String {
+        if kind == .weak { return "Zorlandığın kelime yok 💪" }
+        return "🔒 Önce 4 kelime öğren"
     }
 
-    static func blanked(_ card: Card) -> String? {
-        guard !card.example.isEmpty else { return nil }
-        let word = card.front
-        guard let range = card.example.range(of: word, options: [.caseInsensitive, .diacriticInsensitive]) else { return nil }
-        return card.example.replacingCharacters(in: range, with: "_____")
-    }
+    // MARK: Hızlı tur
 
-    /// Mevcut seviyeden 6, sonraki seviyeden 4 soru
-    static func exam(level: CEFR) -> [QuizQuestion] {
-        func make(_ words: [WordBank.Word], _ n: Int) -> [QuizQuestion] {
-            let meanings = words.map { $0.1 }
-            return Array(words.shuffled().prefix(n)).map { w in
-                let (opts, ans) = options(correct: w.1, from: meanings)
-                return QuizQuestion(prompt: w.0, hint: "Anlamı ne?", options: opts, answer: ans, speakText: w.0, card: nil)
+    private var quickCard: some View {
+        Button { showQuick = true } label: {
+            HStack(spacing: 14) {
+                Text("⏱️")
+                    .font(.system(size: 34))
+                    .frame(width: 60, height: 60)
+                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(theme.gold.opacity(0.18)))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Hızlı tur")
+                        .font(.rounded(.title3, .heavy))
+                        .foregroundStyle(theme.text)
+                    Text("60 saniyede kaç kelime bilirsin?")
+                        .font(.rounded(.subheadline, .medium))
+                        .foregroundStyle(theme.textMuted)
+                    if model.data.bestQuickScore > 0 {
+                        Text("🏅 Rekorun: \(model.data.bestQuickScore)")
+                            .font(.rounded(.caption, .heavy))
+                            .foregroundStyle(theme.gold)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "play.circle.fill")
+                    .font(.system(size: 36))
+                    .foregroundStyle(theme.accent)
             }
+            .card(padding: 14)
         }
-        var qs = make(WordBank.words(for: level), 6)
-        if let next = level.next { qs += make(WordBank.words(for: next), 4) }
-        return qs.shuffled()
+        .buttonStyle(.plain)
     }
 }
 
-// MARK: - Soru ekranı
+// MARK: - Günün görevleri
 
-struct QuizRunnerView: View {
+struct QuestsCard: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    let kind: QuizKind
-    var cardsOverride: [Card]? = nil
-
-    @State private var questions: [QuizQuestion] = []
-    @State private var index = 0
-    @State private var picked: Int? = nil
-    @State private var correctCount = 0
-    @State private var timeLeft = 10
-    @State private var finished = false
-    @State private var started = false
-    @State private var timer: Timer? = nil
+    @Environment(\.theme) private var theme
 
     var body: some View {
-        VStack(spacing: 16) {
-            if !started {
-                ProgressView()
-            } else if questions.isEmpty {
-                emptyState
-            } else if finished {
-                resultView
-            } else {
-                questionView(questions[index])
-            }
-        }
-        .padding()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.background.ignoresSafeArea())
-        .navigationTitle(kind.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear { setup(force: false) }
-        .onDisappear { timer?.invalidate() }
-    }
-
-    private var emptyState: some View {
-        VStack(spacing: 12) {
-            Text("🤷").font(.system(size: 60))
-            Text(kind == .blank
-                 ? "Boşluk doldurma için örnek cümlesi olan kartlar gerekiyor. Hazır destelerden birini ekle."
-                 : "Henüz yeterli kart yok. Önce Çalış sekmesinde birkaç kart çalış.")
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.white.opacity(0.8))
-        }
-    }
-
-    private func questionView(_ q: QuizQuestion) -> some View {
-        VStack(spacing: 16) {
-            HStack {
-                Text("\(index + 1)/\(questions.count)")
-                    .font(.subheadline.bold())
-                    .foregroundStyle(.white.opacity(0.7))
-                Spacer()
-                if kind.timed {
-                    Label("\(timeLeft)", systemImage: "timer")
-                        .font(.subheadline.bold().monospacedDigit())
-                        .foregroundStyle(timeLeft <= 3 ? Color.red : Theme.accent)
-                }
-                Text("✓ \(correctCount)")
-                    .font(.subheadline.bold())
-                    .foregroundStyle(Color.green)
-            }
-            ProgressView(value: Double(index), total: Double(questions.count))
-                .tint(Theme.accent)
-            Spacer()
-            if let hint = q.hint {
-                Text(hint)
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.6))
-            }
-            Text(q.prompt)
-                .font(kind == .blank ? .title3.weight(.semibold) : .system(size: 34, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-                .multilineTextAlignment(.center)
-                .minimumScaleFactor(0.5)
-            Spacer()
-            ForEach(q.options.indices, id: \.self) { i in
-                Button {
-                    pick(i, q)
-                } label: {
-                    Text(q.options[i])
-                        .font(.headline)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .padding(.horizontal, 8)
-                        .background(color(for: i, q), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .foregroundStyle(.white)
-                }
-                .buttonStyle(.plain)
-                .disabled(picked != nil)
-            }
-        }
-    }
-
-    private var resultView: some View {
-        let total = questions.count
-        let passed = correctCount >= 8
-        return VStack(spacing: 16) {
-            Spacer()
-            if kind == .exam {
-                Text(passed ? "🎖️" : "📖").font(.system(size: 80))
-                Text(passed ? "Sınavı geçtin!" : "Bu sefer olmadı")
-                    .font(.largeTitle.bold())
-                    .foregroundStyle(.white)
-                Text(passed
-                     ? "Yeni seviyen: \(model.data.currentLevel?.deckName ?? ""). Yeni deste eklendi."
-                     : "Geçmek için 10 sorudan 8'i gerekiyor. Biraz daha çalışıp tekrar dene.")
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.white.opacity(0.8))
-            } else {
-                Text(correctCount == total ? "🏆" : "⚡").font(.system(size: 80))
-                Text("\(correctCount)/\(total) doğru")
-                    .font(.largeTitle.bold())
-                    .foregroundStyle(.white)
-                Text("+\(correctCount * 5 + (total - correctCount)) XP kazandın")
-                    .foregroundStyle(Theme.accent)
-            }
-            Spacer()
-            if kind != .exam {
-                BigButton(title: "Bir tur daha", filled: true) { setup(force: true) }
-            }
-            BigButton(title: "Kapat", filled: kind == .exam) { dismiss() }
-        }
-    }
-
-    // MARK: Akış
-
-    private func setup(force: Bool) {
-        guard force || !started else { return }
         let data = model.data
-        let seen = data.cards.filter { !$0.isNew }
-        let source = cardsOverride ?? (seen.count >= 4 ? seen : data.cards)
-        switch kind {
-        case .quick, .hard: questions = QuizBuilder.meaning(from: source)
-        case .blank: questions = QuizBuilder.blanks(from: seen.count >= 10 ? seen : data.cards)
-        case .exam: questions = data.currentLevel.map { QuizBuilder.exam(level: $0) } ?? []
+        let defs = Quests.pool(goalXP: data.dailyXPGoal)
+        let quests = data.questIDs.compactMap { id in defs.first { $0.id == id } }
+        let allDone = !quests.isEmpty && quests.allSatisfy { data.isQuestClaimed($0.id) }
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Günün görevleri")
+                    .font(.rounded(.title3, .heavy))
+                    .foregroundStyle(theme.text)
+                Spacer()
+                Label(timeLeft, systemImage: "hourglass")
+                    .font(.rounded(.caption, .heavy))
+                    .foregroundStyle(theme.flame)
+            }
+            ForEach(quests, id: \.id) { q in
+                let progress = data.questProgress(q)
+                let claimed = data.isQuestClaimed(q.id)
+                HStack(spacing: 12) {
+                    Text(q.emoji)
+                        .font(.system(size: 26))
+                        .frame(width: 40)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(q.title)
+                            .font(.rounded(.subheadline, .heavy))
+                            .foregroundStyle(theme.text)
+                        ZStack {
+                            ProgressBar(value: Double(progress) / Double(max(q.target, 1)),
+                                        color: claimed ? theme.success : theme.gold,
+                                        track: theme.locked, height: 16)
+                            Text("\(progress) / \(q.target)")
+                                .font(.rounded(.caption2, .heavy))
+                                .foregroundStyle(theme.text.opacity(0.85))
+                        }
+                    }
+                    Text(claimed ? "✅" : "💎")
+                        .font(.system(size: 22))
+                        .frame(width: 30)
+                }
+            }
+            HStack(spacing: 10) {
+                Text(allDone ? "🎉" : "🎁").font(.system(size: 24))
+                Text(allDone ? "Bugünün tüm görevleri tamam!" : "Hepsini bitir: +\(Quests.chestReward) 💎 bonus")
+                    .font(.rounded(.subheadline, .bold))
+                    .foregroundStyle(allDone ? theme.success : theme.textMuted)
+            }
+            .padding(.top, 2)
         }
-        index = 0
-        picked = nil
-        correctCount = 0
-        finished = false
-        started = true
-        startTimer()
+        .card(padding: 16)
     }
 
-    private func startTimer() {
-        timer?.invalidate()
-        guard kind.timed, !questions.isEmpty else { return }
-        timeLeft = 10
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
-            Task { @MainActor in tick() }
+    private var timeLeft: String {
+        let cal = Calendar.current
+        let end = cal.startOfDay(for: Date()).addingTimeInterval(86400)
+        let minutes = max(0, Int(end.timeIntervalSinceNow / 60))
+        return minutes >= 60 ? "\(minutes / 60) sa" : "\(minutes) dk"
+    }
+}
+
+// MARK: - Hızlı tur (60 saniye)
+
+struct QuickRoundView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.theme) private var theme
+    @Environment(\.dismiss) private var dismiss
+
+    private static let duration: Double = 60
+
+    enum Phase { case countdown, playing, finished }
+
+    @State private var phase: Phase = .countdown
+    @State private var count = 3
+    @State private var pool: [LessonItem] = []
+    @State private var queue: [LessonItem] = []
+    @State private var current: LessonItem? = nil
+    @State private var options: [String] = []
+    @State private var answer = 0
+    @State private var picked: Int? = nil
+    @State private var started = Date()
+    @State private var remaining = QuickRoundView.duration
+    @State private var correct = 0
+    @State private var answered = 0
+    @State private var combo = 0
+    @State private var bestCombo = 0
+    @State private var result: (outcome: LessonOutcome, reward: LessonReward)? = nil
+    @State private var plan: LessonPlan? = nil
+    private let ticker = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        ZStack {
+            theme.background.ignoresSafeArea()
+            switch phase {
+            case .countdown:
+                countdownView
+            case .playing:
+                playingView
+            case .finished:
+                if let result, let plan {
+                    LessonCompleteView(plan: plan, outcome: result.outcome, reward: result.reward) { dismiss() }
+                }
+            }
+        }
+        .preferredColorScheme(theme.scheme)
+        .onAppear { setup() }
+        .onReceive(ticker) { _ in tick() }
+    }
+
+    private var countdownView: some View {
+        VStack(spacing: 20) {
+            HStack {
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").font(.system(size: 20, weight: .bold)).foregroundStyle(theme.textMuted)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 20)
+            Spacer()
+            MascotView(mood: .wow, accessory: model.accessory, size: 120)
+            Text("Hazır ol!")
+                .font(.rounded(.title, .heavy))
+                .foregroundStyle(theme.text)
+            Text("\(count)")
+                .font(.system(size: 96, weight: .black, design: .rounded))
+                .foregroundStyle(theme.accent)
+                .contentTransition(.numericText(value: Double(count)))
+            Text("Kelimenin Türkçesini olabildiğince hızlı seç.")
+                .font(.rounded(.body, .semibold))
+                .foregroundStyle(theme.textMuted)
+            Spacer()
+        }
+        .padding(.top, 10)
+    }
+
+    private var playingView: some View {
+        VStack(spacing: 18) {
+            HStack(spacing: 12) {
+                Button { finish() } label: {
+                    Image(systemName: "xmark").font(.system(size: 20, weight: .bold)).foregroundStyle(theme.textMuted)
+                }
+                ProgressBar(value: remaining / Self.duration,
+                            color: remaining <= 10 ? theme.error : theme.gold,
+                            track: theme.locked, height: 16)
+                Text("\(Int(remaining.rounded(.up)))")
+                    .font(.rounded(.headline, .heavy))
+                    .foregroundStyle(remaining <= 10 ? theme.error : theme.text)
+                    .monospacedDigit()
+                    .frame(width: 30)
+            }
+            HStack {
+                Label("\(correct)", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(theme.success)
+                Spacer()
+                if combo >= 3 {
+                    Text("🔥 \(combo)").foregroundStyle(theme.flame)
+                }
+            }
+            .font(.rounded(.title3, .heavy))
+            Spacer(minLength: 0)
+            if let item = current {
+                VStack(spacing: 10) {
+                    if !item.emoji.isEmpty { Text(item.emoji).font(.system(size: 54)) }
+                    Text(item.en)
+                        .font(.system(size: 38, weight: .heavy, design: .rounded))
+                        .foregroundStyle(theme.text)
+                        .multilineTextAlignment(.center)
+                        .minimumScaleFactor(0.5)
+                        .lineLimit(2)
+                }
+                .id(item.key + "\(answered)")
+                .transition(.push(from: .trailing))
+            }
+            Spacer(minLength: 0)
+            VStack(spacing: 12) {
+                ForEach(Array(options.enumerated()), id: \.offset) { i, text in
+                    OptionRow(number: i + 1, text: text, state: optionState(i)) { choose(i) }
+                        .disabled(picked != nil)
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+    }
+
+    private func optionState(_ i: Int) -> OptionState {
+        guard let p = picked else { return .normal }
+        if i == answer { return .correct }
+        if i == p { return .wrong }
+        return .dimmed
+    }
+
+    private func setup() {
+        guard pool.isEmpty else { return }
+        let data = model.data
+        var items = data.seenCards.filter { !$0.suspended }.map { LessonBuilder.item(card: $0, voice: data.voice(for: $0)) }
+        if items.count < 8 {
+            let level = data.currentLevel ?? .a1
+            items += Catalog.words(level: level).map { LessonBuilder.item($0, voice: data.accent) }
+            if items.count < 8 { items += Catalog.words(level: .a1).map { LessonBuilder.item($0, voice: data.accent) } }
+        }
+        var seen = Set<String>()
+        pool = items.filter { seen.insert($0.en.lowercased()).inserted }
+        for i in 1...3 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.8) {
+                if i < 3 {
+                    withAnimation { count = 3 - i }
+                    model.cue(.tap)
+                } else {
+                    started = Date()
+                    nextQuestion()
+                    withAnimation(.easeOut(duration: 0.25)) { phase = .playing }
+                    model.cue(.combo)
+                }
+            }
+        }
+    }
+
+    private func nextQuestion() {
+        guard !pool.isEmpty else {
+            dismiss()
+            return
+        }
+        if queue.isEmpty { queue = pool.shuffled() }
+        let item = queue.removeFirst()
+        let (o, a) = LessonBuilder.choice(item.tr, from: pool.map(\.tr))
+        withAnimation(.easeOut(duration: 0.2)) {
+            current = item
+            options = o
+            answer = a
+            picked = nil
+        }
+    }
+
+    private func choose(_ i: Int) {
+        guard picked == nil, phase == .playing else { return }
+        picked = i
+        answered += 1
+        if i == answer {
+            correct += 1
+            combo += 1
+            bestCombo = max(bestCombo, combo)
+            model.cue(combo > 0 && combo % 5 == 0 ? .combo : .correct)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { if phase == .playing { nextQuestion() } }
+        } else {
+            combo = 0
+            model.cue(.wrong)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { if phase == .playing { nextQuestion() } }
         }
     }
 
     private func tick() {
-        guard !finished, picked == nil else { return }
-        timeLeft -= 1
-        if timeLeft <= 0, index < questions.count {
-            pick(-1, questions[index])
-        }
+        guard phase == .playing else { return }
+        remaining = max(0, Self.duration - Date().timeIntervalSince(started))
+        if remaining <= 0 { finish() }
     }
 
-    private func color(for i: Int, _ q: QuizQuestion) -> Color {
-        guard let picked else { return Theme.card }
-        if i == q.answer { return Theme.gradeColor(.good) }
-        if i == picked { return Theme.gradeColor(.again) }
-        return Theme.card.opacity(0.5)
-    }
-
-    private func pick(_ i: Int, _ q: QuizQuestion) {
-        guard picked == nil else { return }
-        picked = i
-        let correct = i == q.answer
-        if correct { correctCount += 1 }
-        UINotificationFeedbackGenerator().notificationOccurred(correct ? .success : .error)
-        if kind != .exam { model.recordPractice(kind.practiceKind, correct: correct) }
-        if let text = q.speakText, let card = q.card, kind != .blank {
-            model.speak(text, for: card)
+    private func finish() {
+        guard phase == .playing else { return }
+        guard answered > 0 else {
+            dismiss()
+            return
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + (correct ? 0.7 : 1.3)) { advance() }
-    }
-
-    private func advance() {
-        picked = nil
-        if index + 1 < questions.count {
-            index += 1
-            timeLeft = 10
-        } else {
-            timer?.invalidate()
-            finished = true
-            if kind == .exam && correctCount >= 8 {
-                model.passLevelExam()
-            }
-        }
-    }
-}
-
-// MARK: - Zor kelimeler
-
-struct HardWordsView: View {
-    @EnvironmentObject var model: AppModel
-
-    var body: some View {
-        let hard = model.data.hardCards
-        return List {
-            if hard.isEmpty {
-                Text("Henüz zor kelimen yok. 'Bilemedim' dediğin kelimeler burada toplanır. 💪")
-                    .foregroundStyle(.secondary)
-            } else {
-                Section {
-                    NavigationLink {
-                        QuizRunnerView(kind: .hard, cardsOverride: Array(hard.prefix(30)))
-                    } label: {
-                        Label("Bunlarla hızlı tur yap", systemImage: "bolt.fill")
-                            .foregroundStyle(Theme.accent)
-                    }
-                    .disabled(hard.count < 4)
-                } footer: {
-                    if hard.count < 4 { Text("Tur için en az 4 zor kelime gerekiyor.") }
-                }
-                Section("En çok unuttukların") {
-                    ForEach(hard) { card in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(card.front).font(.headline)
-                                Text(card.back).font(.subheadline).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Text("\(card.lapses)× unutuldu")
-                                .font(.caption2.bold())
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Color.red.opacity(0.2), in: Capsule())
-                                .foregroundStyle(Color.red)
-                            Button {
-                                model.speak(card.front, for: card)
-                            } label: {
-                                Image(systemName: "speaker.wave.2.fill")
-                            }
-                            .buttonStyle(.borderless)
-                            .foregroundStyle(Theme.accent)
-                        }
-                    }
-                }
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .background(Theme.background.ignoresSafeArea())
-        .navigationTitle("Zor kelimeler")
+        let outcome = LessonOutcome(mode: .quick, lessonID: nil, results: [], gradable: answered, firstTry: correct,
+                                    seconds: Int(min(Self.duration, Date().timeIntervalSince(started))),
+                                    quiz: correct, bestCombo: bestCombo, baseXP: min(30, 5 + correct))
+        let isRecord = correct > model.data.bestQuickScore
+        let reward = model.finishLesson(outcome)
+        plan = LessonPlan(mode: .quick, title: isRecord ? "Yeni rekor!" : "Hızlı tur", lessonID: nil,
+                          items: [], exercises: [], baseXP: outcome.baseXP, pool: [])
+        result = (outcome, reward)
+        model.cue(.complete)
+        withAnimation(.easeInOut(duration: 0.3)) { phase = .finished }
     }
 }
