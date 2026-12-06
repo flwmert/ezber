@@ -5,6 +5,9 @@ on:
     branches: [main, master, "ezber-*"]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-15
@@ -63,3 +66,17 @@ jobs:
           name: Ezber-ipa
           path: Ezber.ipa
           if-no-files-found: error
+
+      # main'deki her başarılı derleme, IPA'yı sabit bir indirme bağlantısına koyar:
+      # https://github.com/<kullanıcı>/ezber/releases/download/son-surum/Ezber.ipa
+      - name: Son sürümü yayınla
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete son-surum -y --cleanup-tag || true
+          gh release create son-surum Ezber.ipa \
+            --target "$GITHUB_SHA" \
+            --title "Ezber (son sürüm)" \
+            --notes "Otomatik derlendi: $(date -u '+%Y-%m-%d %H:%M') UTC. AltServer → Sideload .ipa ile kur."

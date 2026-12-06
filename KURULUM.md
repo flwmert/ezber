@@ -20,6 +20,11 @@ Mac olmadığı için uygulamayı GitHub derliyor, sen de Windows'tan AltStore i
 
 ---
 
+## IPA'yı indir
+
+Her başarılı derlemeden sonra en yeni IPA hep aynı bağlantıda olur (zip açmaya gerek yok):
+https://github.com/flwmert/ezber/releases/download/son-surum/Ezber.ipa
+
 ## Telefona kurulum (AltStore)
 
 1. Bilgisayarda **AltServer** açık olsun, iPhone kabloyla bağlı ya da aynı Wi-Fi'da olsun.
